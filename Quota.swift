@@ -881,7 +881,10 @@ final class QuotaAlertEngine {
             dispatch(alert, quiet: quiet)
             saveDedupe()
         }
-        let revised = lastRevision != snap.revision || lastDay != day || lastBudget != budget
+        // The clock may tick just before the scan that rolls the ledger into a new day.
+        // Do not advance the budget baseline or consume a dedupe key using yesterday's totals.
+        let currentDay = snap.accountingDay == nil || snap.accountingDay == day
+        let revised = currentDay && (lastRevision != snap.revision || lastDay != day || lastBudget != budget)
         if revised {
             lastRevision = snap.revision; lastDay = day; lastBudget = budget
             let prior = previousTurnStates
@@ -903,7 +906,7 @@ final class QuotaAlertEngine {
                     guard let pk = e.pk, let limit = projects[pk] else { continue }
                     let key = monthly + "|" + pk
                     spend[key, default: 0] += e.fee ?? 0
-                    limits[key] = limit; labels[key] = "项目 " + e.proj + " 本月"
+                    limits[key] = limit; labels[key] = "项目 " + pk + " 本月"
                 }
             }
             if config.enabled, config.budgetWarnings == true, lastBudget != nil, prior != nil {

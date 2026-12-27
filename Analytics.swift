@@ -11,7 +11,6 @@ struct CacheAnomalyConfig: Codable, Equatable {
 
 enum CacheAnomalyCategory: String, Codable, Equatable {
     case unexplainedDrop = "缓存异常掉落"
-    case modelSwitch = "模型切换"
     case compaction = "上下文压缩"
     case smallSample = "样本过小"
 }
@@ -57,9 +56,7 @@ enum CacheAnalyzer {
                 guard prevHit >= config.highHitThreshold && currHit < config.lowHitThreshold else { continue }
 
                 let category: CacheAnomalyCategory
-                if curr.m != prev.m {
-                    category = .modelSwitch
-                } else if curr.cmp == "explicit" || curr.cmp == "suspected" {
+                if curr.cmp == "explicit" || curr.cmp == "suspected" {
                     category = .compaction
                 } else if curr.i < config.minInputTokens || prev.i < config.minInputTokens {
                     category = .smallSample
@@ -293,14 +290,14 @@ enum SanitizedExporter {
         return raw
     }
 
-    static func value(for entry: Entry, key: String, fx: Double, currencyCode: String = "CNY", currentFX: String = "当前汇率") -> String {
+    static func value(for entry: Entry, key: String, fx: Double, currencyCode: String = "CNY", currentFX: String = "当前汇率", hideNames: Bool = false) -> String {
         switch key {
         case "time": return isoFormatter.string(from: Date(timeIntervalSince1970: entry.t))
         case "model": return entry.m
         case "tier": return entry.s
         case "result": return entry.r
         case "source": return entry.src
-        case "project": return sanitizeLabel(entry.proj)
+        case "project": return hideNames ? (entry.pk ?? "—") : sanitizeLabel(entry.proj)
         case "session": return entry.sid
         case "device": return entry.dev ?? "local"
         case "product": return entry.prod
@@ -329,7 +326,7 @@ enum SanitizedExporter {
         }
     }
 
-    static func export(entries: [Entry], columns: [String], format: ExportFormat, fx: Double, currencyCode: String, currentFX: String = "当前汇率") -> String {
+    static func export(entries: [Entry], columns: [String], format: ExportFormat, fx: Double, currencyCode: String, currentFX: String = "当前汇率", hideNames: Bool = false) -> String {
         let cols = columns.isEmpty ? allColumns.map(\.key) : columns
         let colMeta = cols.map { k in allColumns.first { $0.key == k } ?? ExportColumn(key: k, title: k) }
 
@@ -339,7 +336,7 @@ enum SanitizedExporter {
             lines.reserveCapacity(entries.count + 1)
             lines.append(colMeta.map { safeCSVCell($0.key == "fee_local" ? "费用(\(currencyCode))" : $0.title) }.joined(separator: ","))
             for e in entries {
-                lines.append(cols.map { safeCSVCell(value(for: e, key: $0, fx: fx, currencyCode: currencyCode, currentFX: currentFX)) }.joined(separator: ","))
+                lines.append(cols.map { safeCSVCell(value(for: e, key: $0, fx: fx, currencyCode: currencyCode, currentFX: currentFX, hideNames: hideNames)) }.joined(separator: ","))
             }
             return lines.joined(separator: "\n") + "\n"
 
@@ -348,7 +345,7 @@ enum SanitizedExporter {
             lines.append("| " + colMeta.map { safeMarkdownCell($0.key == "fee_local" ? "费用(\(currencyCode))" : $0.title) }.joined(separator: " | ") + " |")
             lines.append("| " + colMeta.map { _ in "---" }.joined(separator: " | ") + " |")
             for e in entries {
-                lines.append("| " + cols.map { safeMarkdownCell(value(for: e, key: $0, fx: fx, currencyCode: currencyCode, currentFX: currentFX)) }.joined(separator: " | ") + " |")
+                lines.append("| " + cols.map { safeMarkdownCell(value(for: e, key: $0, fx: fx, currencyCode: currencyCode, currentFX: currentFX, hideNames: hideNames)) }.joined(separator: " | ") + " |")
             }
             return lines.joined(separator: "\n") + "\n"
 
@@ -369,7 +366,7 @@ enum SanitizedExporter {
                     case "ttft": if let tt = e.tt { obj[k] = tt }
                     case "fee_usd": if let f = e.fee { obj[k] = f }
                     case "fee_local": if let f = e.fee { obj["fee_\(currencyCode.lowercased())"] = f * (e.fxs?[currencyCode] ?? fx) }
-                    case "stream": obj[k]=e.streamSeconds;case "retries": obj[k]=e.retries;case "fx_rate": obj[k]=e.fxs?[currencyCode] ?? fx;default: obj[k] = value(for: e, key: k, fx: fx, currencyCode:currencyCode,currentFX:currentFX)
+                    case "stream": obj[k]=e.streamSeconds;case "retries": obj[k]=e.retries;case "fx_rate": obj[k]=e.fxs?[currencyCode] ?? fx;default: obj[k] = value(for: e, key: k, fx: fx, currencyCode:currencyCode,currentFX:currentFX,hideNames:hideNames)
                     }
                 }
                 arr.append(obj)
@@ -489,7 +486,7 @@ struct DiagnosticsReport: Codable, Equatable {
         let freshness: Double? = snap.updated == .distantPast ? nil : max(0, now - snap.updated.timeIntervalSince1970)
         let pricingStale = market.pricingError || (market.catalog.checked > 0 && now - market.catalog.checked > 7200)
         let fxStale = market.fxError || (market.quote.checked > 0 && now - market.quote.checked > 3600)
-        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.3.0"
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.3.1"
         return DiagnosticsReport(
             appVersion: ver,
             generatedAt: now,

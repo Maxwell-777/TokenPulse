@@ -13,6 +13,36 @@ extension Insights {
         }
     }
 
+    func checkLayouts(_ sizes:[Int]){
+        guard let width=sizes.first else {
+            if let out=ProcessInfo.processInfo.environment["QA_SCREENS"] {
+                captureTabs([5,1,2,4,0],dir:URL(fileURLWithPath:out))
+            } else { QA.finish() }
+            return
+        }
+        window.setContentSize(NSSize(width:width,height:760))
+        window.setFrameOrigin(NSPoint(x:-6000,y:0))
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.2){
+            self.web.evaluateJavaScript("""
+            (()=>{
+               if(innerWidth!==\(width))throw Error('actual viewport '+innerWidth);
+               for(const i of [0,1,2,3,4,5]){
+                 tabIndex=i;render();
+                 if(document.body.scrollWidth>innerWidth+1)throw Error('page overflow '+i+' '+innerWidth);
+                 for(const node of document.querySelectorAll('.scope,.fitTable,#main>.row')){
+                   if(node.getBoundingClientRect().right>innerWidth+1)throw Error('control overflow '+i);
+                 }
+               }
+               return true;
+            })()
+            """){ok,err in
+                guard ok as? Bool==true,err==nil else{print("Layout failure",err as Any);exit(7)}
+                print("[PASS] Six tabs at verified viewport \(width) px")
+                self.checkLayouts(Array(sizes.dropFirst()))
+            }
+        }
+    }
+
     func audit(_ n: Int) {
         window.setFrameOrigin(NSPoint(x:-6000,y:0))
         window.orderBack(nil)
@@ -55,11 +85,9 @@ extension Insights {
                             guard n == 2000 else { QA.finish(); return }
                             let test = try! String(contentsOfFile:"tests/Features.js", encoding:.utf8)
                             self.web.evaluateJavaScript(test) { ok,err in
-                                guard ok as? Bool == true else { print("2.2 web check failed",err as Any);exit(6) }
-                                print("[PASS] 2.2 WKWebView tasks, projections, filters, cycles, two-point drilldown, pricing")
-                                if let out = ProcessInfo.processInfo.environment["QA_SCREENS"] {
-                                    self.captureTabs([5,1,2,4,0], dir:URL(fileURLWithPath:out))
-                                } else { QA.finish() }
+                                guard ok as? Bool == true else { print("Web check failed",err as Any);exit(6) }
+                                print("[PASS] 2.3.1 names, price coverage, tick expiry, append, filters and exports")
+                                self.checkLayouts([920,1200])
                             }
                         }
                     }
@@ -120,7 +148,11 @@ extension Insights {
         precondition(m.accountLabel(pool)=="我的工作区")
         m.showNames=false
         precondition(m.displayNames==LocalNames() && m.accountLabel(pool)==pool.accountLabel)
+        let turn = TurnTrace(sid:"s-demo",tid:"t-demo",parent:"",root:"",project:"TestFolder",projectKey:"p-demo",
+                             source:"CLI",model:"demo",start:nil,end:nil,last:0,state:"running")
+        precondition(m.monitorTitle(turn) == turn.sid && m.monitorProject(turn) == turn.projectKey)
         m.aliases=[:];m.showNames=true
+        precondition(m.monitorProject(turn) == turn.project)
         print("[PASS] Local project, renamed thread, child, masked account, wrong pool, alias and privacy")
     }
 

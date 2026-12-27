@@ -96,6 +96,14 @@ final class Model: ObservableObject {
         guard showNames, pool.accountConfirmed else { return pool.accountLabel }
         return aliases[pool.poolKey] ?? localNames.accounts[pool.poolKey] ?? pool.accountLabel
     }
+    func monitorTitle(_ t: TurnTrace) -> String {
+        guard showNames else { return t.sid }
+        return localNames.threads[t.sid] ?? (t.project.isEmpty ? t.sid : t.project)
+    }
+    func monitorProject(_ t: TurnTrace) -> String {
+        guard showNames else { return t.projectKey }
+        return localNames.projects[t.projectKey] ?? t.project
+    }
     var displayNames: LocalNames {
         guard showNames else { return LocalNames() }
         var labels = localNames
@@ -104,6 +112,7 @@ final class Model: ObservableObject {
         }
         return labels
     }
+    var scanStatus: ScanStatus?
     @Published var snap = Snapshot()
     @Published var rate = Rate()
     @Published var ready = false
@@ -837,12 +846,12 @@ struct TaskMonitor: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 if !t.parent.isEmpty { Image(systemName:"arrow.turn.down.right").foregroundStyle(Ink.muted) }
-                Text(m.localNames.threads[t.sid] ?? (t.project.isEmpty ? t.sid : t.project)).fontWeight(.semibold).lineLimit(1)
+                Text(m.monitorTitle(t)).fontWeight(.semibold).lineLimit(1)
                 Spacer()
                 Text(status).font(.caption).foregroundStyle(live ? Ink.teal : Ink.muted)
                 Text(elapsed.map { String(format:"%.0fs",$0) } ?? "—").monospacedDigit()
             }
-            Text([m.localNames.projects[t.projectKey] ?? t.project,t.model,t.tid].filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1).font(.caption).foregroundStyle(Ink.muted)
+            Text([m.monitorProject(t),t.model,t.tid].filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1).font(.caption).foregroundStyle(Ink.muted)
             HStack {
                 Text(short(item.usage.total, style: m.numberStyle) + " tokens")
                 Text("工具 \(t.tools)")
@@ -1045,9 +1054,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             autoreleasepool {
                 let nowSec = Date().timeIntervalSince1970
                 var liveUpdates = [(pool: QuotaPoolSnapshot, window: QuotaWindowSnapshot, previous: QuotaWindowSnapshot?)]()
-                if abs(nowSec - last) >= 1.35 {
+                let scanned = abs(nowSec - last) >= 1.35
+                if scanned {
                     let wasInitial = !self.ledger.hasCompletedInitialScan
-                    if self.scanSources.codexEnabled {liveUpdates=self.ledger.scan(persistQuota:true)}
+                    if self.scanSources.codexEnabled {liveUpdates=self.ledger.scan(persistQuota:true, background:true)}
                     snap = self.ledger.snapshot(Date(timeIntervalSince1970: nowSec))
                     last = nowSec
                     if wasInitial {
@@ -1075,17 +1085,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         current.day.total != m.snap.day.total ||
                         current.month.total != m.snap.month.total ||
                         current.days != m.snap.days
-                    if changedSnap {
+                    if scanned && changedSnap {
                         let entriesChanged = current.revision != m.snap.revision || !m.ready
-                        m.snap = current; m.ready = true
+                        m.scanStatus = ScanStatus(current); m.snap = current; m.ready = true
                         self.updateNames()
                         self.details?.sync(forceFull: entriesChanged)
+                    } else if scanned && (m.snap.lastScanAt != current.lastScanAt || m.snap.readableFiles != current.readableFiles) {
+                        // Only publish lightweight scan metadata, with no web table rebuild.
+                        m.scanStatus = ScanStatus(current)
                     }
-                    if rate != m.rate { m.rate = rate }
+                    let previousRate = m.rate
+                    if rate != previousRate { m.rate = rate }
                     if rate.value != 0 || m.history.contains(where: { $0 != 0 }) {
                         m.history = Array(m.history.dropFirst()) + [rate.value]
                     }
-                    self.refresh()
+                    if changedSnap || rate != previousRate { self.refresh() }
                 }
             }
         }

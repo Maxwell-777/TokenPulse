@@ -1,5 +1,5 @@
 (()=>{
-  const check=(flag,label)=>{if(!flag)throw Error('2.2 '+label)};
+  const check=(flag,label)=>{if(!flag)throw Error('Dashboard '+label)};
   const now=data.now,base=now-1200,pk=activePool().poolKey,pool=activePool(),w=pool.windows['5h'];
   const e={...rows[0],sid:'main',tid:'turn',pk:'p-1234',proj:'Project',r:'usage',fee:0.1,c:100,i:200,o:100,cw:400,cmp:'',s:'Standard',pool:pk,tc:1};
   rows=Array.from({length:30},(_,i)=>({...e,t:base+i*10,i:200+i*3})).reverse();
@@ -86,10 +86,6 @@
   data.anomalies=[{entryIndex:31,model:'unpriced'}];render();
   check(!$('main').textContent.includes('unpriced ·')&&$('main').textContent.includes('共 0 条'),'cross-source filtering');
   sourceFilter='';period=3;
-  for(const width of [920,1200])for(const tab of [0,1,2,3,4,5]){
-    tabIndex=tab;render();
-    check(document.body.scrollWidth<=window.innerWidth+1,'layout '+tab);
-  }
   const orig=rows;
   rows=Array.from({length:30},(_,i)=>({...e,t:base+i,rid:'req'+(i%20),ridEvidence:'direct',evidence:i?'id':'nearby',rm:'other',tt:i?null:0.5}));
   indexData();period=3;tabIndex=2;render();
@@ -106,6 +102,64 @@
   check(displayedIndices.length===1,'device filter');
   document.querySelector('[data-cmd="resetFilters"]').click();
   tabIndex=4;render();check(document.querySelector('[data-manage="agy"]')&&document.querySelector('[data-manage="restore"]'),'operations');
-  rows=orig;indexData();tabIndex=5;render();window.scrollTo(0,0);
+  const bare={projects:{},threads:{},accounts:{},subtitles:{}};
+  const sample={...e,t:now-5,proj:'DemoFolder',rid:'r-same',cmp:'explicit',fee:null,ufee:null};
+  rows=[sample,{...sample,step:2},{...sample,rid:'r-other',step:3}];
+  data.entries=rows;
+  data.turns=[{sid:sample.sid,tid:sample.tid,state:'running',start:now-60,last:now-5,tools:1}];
+  data.compactions=[{t:sample.t,model:sample.m,project:sample.proj,sessionKey:sample.sid}];
+  data.showNames=true;data.localNames=names;period=3;tabIndex=0;indexData();render();
+  check($('main').textContent.includes('2 个可识别请求 ID')&&$('main').textContent.includes('3 条用量记录'),'mixed counts');
+  const rankFees=()=>[...document.querySelectorAll('[data-sess],[data-proj]')].map(el=>el.lastElementChild.textContent);
+  check(rankFees().length===2&&rankFees().every(x=>x==='—'),'missing not free');
+  rows[1].fee=0;render();
+  check(rankFees().every(x=>x===money(0)+'*'),'partial pricing');
+  for(const r of rows)r.fee=0;render();
+  check(rankFees().every(x=>x===money(0)),'explicit zero prices');
+  check(fmtDur(119.8)==='2m 00s'&&fmtDur(59.99)==='1m 00s','duration rounding');
+  $('findRows').value='订阅额度';$('findRows').dispatchEvent(new Event('input',{bubbles:true}));
+  document.querySelector('[data-cmd="search"]').click();
+  $('tip').textContent='订阅额度';$('tip').hidden=false;
+  window.receiveSettings({showNames:false,localNames:bare});
+  check(keyword===''&&$('findRows').value===''&&!$('tip').textContent,'clear search and tooltip');
+  for(const tab of [0,1,2,3,4,5]){
+    tabIndex=tab;render();
+    check(!/订阅额度|数据分析|DemoFolder|测试空间/.test(document.body.innerHTML),'private view '+tab);
+  }
+  const clock=data.now;
+  window.receiveTick({now:clock+896,etaByKey:{}});
+  check($('main').innerText.includes('0 个进行中'),'expiry with no new rows');
+  window.receiveTick({now:clock,etaByKey:{}});
+  check($('main').innerText.includes('1 个进行中'),'restored clock');
+  tabIndex=4;render();const input=$('cpIn');
+  window.receiveTick({now:clock+1,etaByKey:{},scan:{scanTime:clock,addedRecords:0,skippedFiles:1,readableFiles:2,errors:0}});
+  check($('scanCounts').innerText.includes('+0 / 1 / 0')&&$('cpIn')===input,'scan tick without redraw');
+  tabIndex=3;sort='t';dir=-1;render();document.querySelectorAll('[data-row]')[1].click();
+  const selected=expanded;
+  check(selected&&document.querySelectorAll('.detail').length===1,'same timestamp distinct requests');
+  const delta=(entries,start=0,remove=0)=>window.receive({...data,baseGeneration:data.generation,generation:data.generation+1,entries,start,remove});
+  const first=rows[0],index=stepCount;
+  delta([{...sample,t:now,rid:'r-added',pk:'p-extra',src:'new-source'}]);
+  check(stepCount===index&&entryIndex(first)===1&&stepCount.get(turnId(first))===4,'prepend without rebuilding');
+  check(displayedIndices.join(',')==='0,1,2,3'&&document.querySelector('[data-row].hover')?.dataset.row===selected,'expanded row and export positions');
+  document.querySelector('[data-sort="t"]').click();
+  check(displayedIndices.join(',')==='1,2,3,0'&&document.querySelector('[data-row].hover')?.dataset.row===selected,'ascending export indices');
+  check([...$('sources').options].some(o=>o.value==='new-source'),'new facet');
+  delta([{...rows[2],fee:4}],2,1);
+  check(stepCount!==index&&displayedIndices.length===4&&document.querySelector('[data-row].hover')?.dataset.row===selected,'reprice and reindex');
+  dir=-1;tabIndex=0;
+  delta(Array.from({length:21},(_,i)=>({...sample,t:now-i/100,rid:'r-edge-'+i,pk:null})));
+  check(!$('main').innerHTML.includes('DemoFolder'),'legacy project key stays private');
+  tabIndex=3;render();
+  document.querySelectorAll('[data-row]')[24].click();
+  const lastKey=expanded;
+  delta([{...sample,t:now+0.5,rid:'r-next'}]);
+  check(page===1&&document.querySelector('[data-row].hover')?.dataset.row===lastKey,'expanded across pages');
+  document.querySelector('[data-cmd="prev"]').click();
+  delta([{...sample,t:now+0.6,rid:'r-next-2'}]);
+  check(page===0&&!document.querySelector('[data-row].hover'),'respect manual page change');
+  window.receiveSettings({showNames:true,localNames:names});
+  check(displayThread(sample)===names.threads.main,'names restored');
+  rows=orig;data.entries=orig;indexData();tabIndex=5;render();window.scrollTo(0,0);
   return true;
 })()

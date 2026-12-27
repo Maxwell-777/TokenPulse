@@ -193,8 +193,23 @@ private let stamp: ISO8601DateFormatter = {
 }()
 private let secondsStamp = ISO8601DateFormatter()
 
+// Rollouts normally use UTC seconds or milliseconds. Keep the original parser for
+// offsets and other precisions so old timestamps retain their exact grouping keys.
+private let utcSeconds = Date.ISO8601FormatStyle()
+private let utcMillis = Date.ISO8601FormatStyle(includingFractionalSeconds:true)
+
+private let utcShape = #/[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]{3})?Z/#
+
 func parseISO8601(_ ts: String) -> Date? {
-    stamp.date(from: ts) ?? secondsStamp.date(from: ts)
+    if ts.hasSuffix("Z"), ts.utf8.count == 20 || ts.utf8.count == 24,
+       ts.wholeMatch(of: utcShape) != nil {
+        if ts.utf8.count == 20, let date = try? utcSeconds.parse(ts) { return date }
+        if let date = try? utcMillis.parse(ts) {
+            // Match ISO8601DateFormatter's rounding from integer Unix milliseconds.
+            return Date(timeIntervalSince1970:(date.timeIntervalSince1970 * 1000).rounded() / 1000)
+        }
+    }
+    return stamp.date(from: ts) ?? secondsStamp.date(from: ts)
 }
 
 func classifySource(originator: String?, sourceAny: Any?, threadSource: String?) -> String {
@@ -606,7 +621,9 @@ final class Rollout {
     func read(_ url: URL) throws -> Int {
         let prevQuotaCount = quotaSamples.count
         let result = scanUsage(url.path, Int64(offset), url.pathExtension == "zst" ? 1 : 0, Unmanaged.passUnretained(self).toOpaque()) { obj, raw, length in
-            Unmanaged<Rollout>.fromOpaque(obj!).takeUnretainedValue().ingest(Data(bytes: raw!, count: length))
+            autoreleasepool {
+                Unmanaged<Rollout>.fromOpaque(obj!).takeUnretainedValue().ingest(Data(bytes: raw!, count: length))
+            }
         }
         guard result >= 0 else { throw CocoaError(.fileReadCorruptFile) }
         offset = UInt64(result)
@@ -621,6 +638,8 @@ struct MonitorRow {
 }
 
 struct Snapshot {
+    // Day used to compute day/month totals. Synthetic snapshots may have no clock.
+    var accountingDay: Date?
     var recent = [MonitorRow]()
     var entries = [Entry]()
     var turns = [TurnTrace]()
@@ -661,7 +680,20 @@ final class Ledger {
     var files = [String: Rollout]()
     var errors = 0, revision = 0
     var pricing = Catalog.builtIn { didSet { revision += 1 } }
-    var cached: Snapshot?, cachedDay = Date.distantPast
+    var cached: Snapshot?
+    private var lastSnapshotTime = Date.distantPast
+    private var nextEventTime = Date.distantFuture
+    private struct Candidate {
+        let url: URL
+        let isZst: Bool
+        let bytes: UInt64
+        let inode: UInt64
+        let mtime: Date
+    }
+    private var archived: [Candidate] = []
+    private var archiveStamp: Date?
+    private var archiveScan = Date.distantPast
+    private var activeKeys = Set<String>()
     var readableFiles = 0
     var addedRecords=0, skippedFiles=0
     var lastScanAt = Date.distantPast
@@ -669,61 +701,59 @@ final class Ledger {
 
     /// Scans sessions & archived_sessions. Returns newly ingested quota updates for live alert evaluation.
     @discardableResult
-    func scan(persistQuota: Bool = true) -> [(pool: QuotaPoolSnapshot, window: QuotaWindowSnapshot, previous: QuotaWindowSnapshot?)] {
+    func scan(persistQuota: Bool = true, background: Bool = false) -> [(pool: QuotaPoolSnapshot, window: QuotaWindowSnapshot, previous: QuotaWindowSnapshot?)] {
         let priorRecords=files.values.reduce(0){$0+$1.events.count}
         errors = 0
         skippedFiles=0
         readableFiles = 0
         let fm = FileManager.default
         // Collect candidates per canonical key so duplicates across sessions & archived_sessions are deduplicated cleanly
-        struct Candidate {
-            let url: URL
-            let isZst: Bool
-            let bytes: UInt64
-            let inode: UInt64
-            let mtime: Date
-            let isActiveDir: Bool
-        }
         var candidates = [String: Candidate]()
-
-        for name in ["sessions", "archived_sessions"] {
-            let dir = root.appendingPathComponent(name)
-            if !fm.fileExists(atPath: dir.path) {
-                if name == "sessions" { errors += 1 }
-                continue
+        func consider(_ cand: Candidate) {
+            let url = cand.url
+            let key = cand.isZst ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
+            if let old = candidates[key] {
+                skippedFiles += 1
+                guard (!cand.isZst && old.isZst && cand.mtime >= old.mtime) ||
+                      (cand.isZst == old.isZst && cand.bytes > old.bytes) else { return }
             }
-            guard let it = fm.enumerator(
-                at: dir,
-                includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
-                options: .skipsHiddenFiles,
-                errorHandler: { _, _ in self.errors += 1; return true }
-            ) else { errors += 1; continue }
-
-            for case let url as URL in it where (url.pathExtension == "jsonl" || url.lastPathComponent.hasSuffix(".jsonl.zst")) && url.lastPathComponent.hasPrefix("rollout-") {
-                let isZst = url.pathExtension == "zst"
-                let key = isZst ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
-                do {
-                    let attr = try fm.attributesOfItem(atPath: url.path)
-                    let bytes = attr[.size] as? UInt64 ?? 0
-                    let ino = attr[.systemFileNumber] as? UInt64 ?? 0
-                    let mtime = attr[.modificationDate] as? Date ?? Date()
-                    let cand = Candidate(url: url, isZst: isZst, bytes: bytes, inode: ino, mtime: mtime, isActiveDir: name == "sessions")
-                    if let prev = candidates[key] {
-                        skippedFiles+=1
-                        // Prefer active sessions dir uncompressed file if newer or equal; otherwise prefer newer mtime
-                        if !cand.isZst && prev.isZst && cand.mtime >= prev.mtime {
-                            candidates[key] = cand
-                        } else if cand.isZst == prev.isZst && cand.bytes > prev.bytes {
-                            candidates[key] = cand
-                        }
-                    } else {
-                        candidates[key] = cand
-                    }
-                } catch {
-                    errors += 1
-                }
+            candidates[key] = cand
+        }
+        func enumerate(_ dir: URL, visit: (Candidate) -> Void) {
+            // A single stat supplies size, replacement identity and modification time.
+            guard let it = fm.enumerator(at: dir, includingPropertiesForKeys: [], options: .skipsHiddenFiles,
+                    errorHandler: { _,_ in self.errors += 1; return true }) else { errors += 1; return }
+            for case let url as URL in it {
+                let name = url.lastPathComponent
+                let zipped = name.hasSuffix(".jsonl.zst")
+                guard name.hasPrefix("rollout-"), zipped || name.hasSuffix(".jsonl") else { continue }
+                var info = stat()
+                guard url.withUnsafeFileSystemRepresentation({ path in
+                    guard let path else { return false }
+                    return stat(path, &info) == 0
+                }), info.st_size >= 0 else { errors += 1; continue }
+                let stamp = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9
+                visit(Candidate(url:url, isZst:zipped, bytes:UInt64(info.st_size),
+                                inode:UInt64(info.st_ino), mtime:Date(timeIntervalSince1970:stamp)))
             }
         }
+        let live = root.appendingPathComponent("sessions")
+        enumerate(live, visit:consider)
+        let keys = Set(candidates.keys)
+        let moved = !activeKeys.isSubset(of:keys)
+        activeKeys = keys
+        let dir = root.appendingPathComponent("archived_sessions")
+        let stamp = try? dir.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate
+        // Explicit scans, wake, an archive move or a changed directory bypass the idle cache.
+        if !background || moved || stamp != archiveStamp || abs(archiveScan.timeIntervalSinceNow) >= 30 {
+            let priorErrors = errors
+            var next = [Candidate]()
+            if fm.fileExists(atPath:dir.path) { enumerate(dir) { next.append($0) } }
+            if priorErrors == errors {
+                archived = next; archiveStamp = stamp; archiveScan = Date()
+            } else { archiveScan = .distantPast }
+        }
+        for candidate in archived { consider(candidate) }
 
         var newQuotaSamples = [QuotaEventSample]()
         let seen = Set(candidates.keys)
@@ -733,6 +763,7 @@ final class Ledger {
                 var f = files[key] ?? Rollout(fileKey: key)
                 let resetNeeded = f.inode != cand.inode || cand.bytes < f.offset || (cand.bytes == f.offset && cand.mtime != f.changed)
                 if resetNeeded {
+                    if cand.bytes == 0, files[key] != nil { revision += 1 }
                     f = Rollout(fileKey: key)
                 }
                 if cand.bytes != f.offset {
@@ -780,7 +811,6 @@ final class Ledger {
             revision += 1
         }
         var s = Snapshot()
-        s.revision = revision
         s.quotaRevision = quotaStore.state.revision
         s.quota = quotaStore.state
         s.readableFiles = readableFiles
@@ -788,14 +818,25 @@ final class Ledger {
 
         let cal = Calendar.current
         let today = cal.startOfDay(for: now)
-        if let c = cached,
-           c.revision == revision,
-           c.quotaRevision == quotaStore.state.revision,
-           c.errors == errors,
-           cachedDay == today {
+        s.accountingDay = today
+        if let c = cached, c.accountingDay != today || now < lastSnapshotTime || now >= nextEventTime {
+            revision += 1
+        }
+        s.revision = revision
+        lastSnapshotTime = now
+        if var c = cached, c.revision == revision, c.quotaRevision == s.quotaRevision, c.errors == errors {
+            c.lastScanAt = lastScanAt
+            c.readableFiles = readableFiles
+            c.addedRecords = addedRecords
+            c.skippedFiles = skippedFiles
             return c
         }
-        cachedDay = today
+        nextEventTime = .distantFuture
+        func due(_ date: Date) -> Bool {
+            if date <= now { return true }
+            nextEventTime = min(nextEventTime, date)
+            return false
+        }
         let month = cal.dateInterval(of: .month, for: today)!.start
         let dates = (-6...0).map { cal.date(byAdding: .day, value: $0, to: today)! }
         s.days = dates.map { String(cal.component(.day, from: $0)) }
@@ -851,12 +892,12 @@ final class Ledger {
         var monitor = [String: MonitorRow]()
         for f in files.values {
             var subtotal = Usage()
-            s.turns.append(contentsOf: f.turns.values.filter { $0.last <= now.timeIntervalSince1970 })
-            s.compactions.append(contentsOf: f.compactions.filter { $0.t <= now.timeIntervalSince1970 })
-            for turn in f.turns.values where turn.last <= now.timeIntervalSince1970 {
+            s.compactions.append(contentsOf: f.compactions.filter { due(Date(timeIntervalSince1970:$0.t)) })
+            for turn in f.turns.values where due(Date(timeIntervalSince1970:turn.last)) {
+                s.turns.append(turn)
                 monitor[turn.key] = MonitorRow(turn: turn)
             }
-            for e in f.events where e.when <= now {
+            for e in f.events where due(e.when) {
                 let (entry, u) = processRecord(e, isLocalCodex: true)
                 s.entries.append(entry)
                 subtotal += u
@@ -873,11 +914,11 @@ final class Ledger {
             }
         }
 
-        for e in externalRecords where e.when <= now {
+        for e in externalRecords where due(e.when) {
             s.entries.append(processRecord(e, isLocalCodex: false).0)
         }
         let localIDs = importedRecords.isEmpty ? Set<String>() : Set(s.entries.filter { $0.prod == "codex" }.map { EventID.local($0) })
-        for e in importedRecords where e.when <= now && !localIDs.contains(e.eventID ?? "") {
+        for e in importedRecords where due(e.when) && !localIDs.contains(e.eventID ?? "") {
             s.entries.append(processRecord(e, isLocalCodex: false).0)
         }
 

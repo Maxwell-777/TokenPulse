@@ -42,7 +42,7 @@ import SQLite3
         let projectRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let fixturesDir = projectRoot.appendingPathComponent("fixtures")
 
-        print("=== TokenPulse 2.3.0 Offline Regression & Benchmark Suite ===")
+        print("=== TokenPulse 2.3.1 Offline Regression & Benchmark Suite ===")
 
         try testLegacyPricingAndBoundaries()
         try testFixture01Thresholds(fixturesDir)
@@ -54,6 +54,7 @@ import SQLite3
         try test211()
         try test220()
         try test230()
+        try test231()
         try testP1_13PerformanceBenchmarks()
 
         print("ALL CHECKS PASSED (\(passed) assertions verified).")
@@ -763,6 +764,79 @@ import SQLite3
     }
 
     // MARK: - P1-13 Performance Benchmarks: 10,000 & 100,000 Synthetic Records
+
+    static func test231() throws {
+        let legacy = ISO8601DateFormatter(), legacyFraction = ISO8601DateFormatter()
+        legacyFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let stamps = ["2026-12-28T23:59:59Z", "2026-12-28T21:14:17.123456Z", "2026-12-28T21:14:17+08:00",
+                      "2026-12-28T25:00:00Z", "2026-12-28T23:59:60Z", "invalid"] +
+            (0..<1000).map { String(format:"2026-12-28T21:14:17.%03dZ",$0) }
+        expect(stamps.allSatisfy { parseISO8601($0) == (legacyFraction.date(from:$0) ?? legacy.date(from:$0)) },
+               "UTC seconds, milliseconds, offsets and unusual timestamps retain legacy precision")
+        let (base, sessions, archive, defaults) = try makeTempRoot()
+        defer { cleanup(base) }
+        let ledger = Ledger(base, quotaStore:QuotaStore(defaults:defaults,loadPersisted:false))
+        let file = sessions.appendingPathComponent("rollout-cache.jsonl")
+        let usage = ["input_tokens":10, "output_tokens":2]
+        let event = try jsonLine(["timestamp":"2025-04-03T12:34:00Z","type":"event_msg","payload":[
+            "type":"token_count","info":["total_token_usage":usage,"last_token_usage":usage]]])
+        let time = ISO8601DateFormatter().date(from:"2025-04-03T12:34:00Z")!
+        try event.write(to:file)
+        ledger.scan(persistQuota:false)
+        let before = ledger.snapshot(time.addingTimeInterval(-0.2))
+        let due = ledger.snapshot(time)
+        expect(before.entries.isEmpty && due.entries.count == 1 && before.revision != due.revision, "future row becomes due without file edits")
+        ledger.scan(persistQuota:false)
+        let idle = ledger.snapshot(time.addingTimeInterval(2))
+        expect(idle.revision == due.revision && idle.lastScanAt == ledger.lastScanAt &&
+            due.addedRecords == 1 && idle.addedRecords == 0, "scan metadata independent of cached totals")
+        try Data().write(to:file)
+        ledger.scan(persistQuota:false)
+        let empty = ledger.snapshot(time.addingTimeInterval(3))
+        expect(empty.entries.isEmpty && empty.revision != due.revision && empty.day.total == 0, "empty truncation invalidates snapshot")
+        try event.write(to:file)
+        ledger.scan(persistQuota:false,background:true)
+        let dest = archive.appendingPathComponent(file.lastPathComponent)
+        try FileManager.default.moveItem(at:file,to:dest)
+        ledger.scan(persistQuota:false,background:true)
+        expect(ledger.snapshot(time).entries.count == 1, "moved session stays visible during idle archive scans")
+        try Data().write(to:dest)
+        ledger.scan(persistQuota:false)
+        expect(ledger.snapshot(time).entries.isEmpty, "manual scan bypasses archive cache")
+
+        let cal = Calendar.current
+        let midnight = cal.date(from:DateComponents(year:2025,month:5,day:1))!
+        let now = midnight.timeIntervalSince1970
+        var record = Record(when:midnight,model:"gpt-6.1-terra",tier:"default",effort:"",duration:2,result:"usage",amount:Usage(usage,"gpt-6.1-terra","default"))
+        record.project = "DemoFolder"; record.projectKey = "p-test"; record.amount.usd = 1.20
+        let item = Entry(record)
+        for format in [ExportFormat.csv,.json,.markdown] {
+            let output = SanitizedExporter.export(entries:[item],columns:["project"],format:format,fx:1,currencyCode:"USD",hideNames:true)
+            expect(!output.contains(record.project) && output.contains("p-test"), "private project export")
+        }
+        for clockFirst in [true,false] {
+            let name = "local.tokenpulse.test." + UUID().uuidString
+            let suite = UserDefaults(suiteName:name)!
+            defer { suite.removePersistentDomain(forName:name) }
+            let sink = MockNotificationSink()
+            let engine = QuotaAlertEngine(defaults:suite,sink:sink)
+            engine.config.enabled = true; engine.config.budgetWarnings = true; engine.config.quietHoursEnabled = false
+            let config = BudgetConfig(dailyBudgetUsd:1,monthlyBudgetUsd:1,projectLimits:["p-test":1])
+            var previous = ledger.snapshot(midnight.addingTimeInterval(-1))
+            previous.day.usd = 2; previous.month.usd = 5
+            engine.evaluateActivity(previous,budget:config,now:now-1)
+            if clockFirst { engine.evaluateActivity(previous,budget:config,now:now+0.01) }
+            var current = ledger.snapshot(midnight)
+            engine.evaluateActivity(current,budget:config,now:now+1)
+            expect(sink.delivered.isEmpty && current.accountingDay == midnight, "new month waits for valid snapshot")
+            current.day.usd=1.2; current.month.usd=1.2;current.entries=[item];current.revision+=1
+            engine.evaluateActivity(current,budget:config,now:now+2)
+            engine.evaluateActivity(current,budget:config,now:now+3)
+            expect(sink.delivered.count == 3 && sink.delivered.allSatisfy{$0.kind == .budget && $0.body.contains("1.20")}, "one real alert per budget")
+            expect(sink.delivered.allSatisfy{!$0.body.contains(record.project)} && sink.delivered.contains{$0.body.contains("p-test")}, "notification uses only project code")
+        }
+        print("  [PASS] 2.3.1 privacy, midnight, monthly rollover, truncation, idle scans, archive and future records")
+    }
 
     static func testP1_13PerformanceBenchmarks() throws {
         for count in [10_000, 100_000] {

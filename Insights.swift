@@ -1,7 +1,18 @@
 import Cocoa
 import WebKit
 
+struct ScanStatus: Encodable, Equatable {
+    let scanTime: Double
+    let addedRecords, skippedFiles, readableFiles, errors: Int
+    init(_ snapshot: Snapshot) {
+        scanTime = max(0,snapshot.lastScanAt.timeIntervalSince1970)
+        addedRecords = snapshot.addedRecords; skippedFiles = snapshot.skippedFiles
+        readableFiles = snapshot.readableFiles; errors = snapshot.errors
+    }
+}
+
 struct QuotaMetaPayload: Encodable {
+    let scan: ScanStatus?
     let reviews: [RapidReview]?
     let quota: QuotaState?
     let now: Double
@@ -14,6 +25,7 @@ struct DisplaySettings: Encodable {
     let sharing:Bool, codexOn:Bool, rapidEnabled:Bool
     let sourceMessage:String
     let conflicts:Int, conflictTokens:Int
+    let showNames: Bool
     let localNames: LocalNames
     let budget: BudgetStatus
     let fx: Double
@@ -63,6 +75,7 @@ final class Insights: NSObject, WKScriptMessageHandler, WKNavigationDelegate, NS
     private var loaded = false, generation = 0
     private var exportSnapshot: ExportSnapshot?
     private var appliedCacheConfig: CacheAnomalyConfig?
+    private var lastScan: ScanStatus?
     private var lastQuotaRevision = -1
     private var lastSentEntryRevision = -1
     private var pendingTab: Int? = nil
@@ -251,22 +264,28 @@ final class Insights: NSObject, WKScriptMessageHandler, WKNavigationDelegate, NS
             columns.compactMap { titles[$0] }.joined(separator: "、")
         panel.nameFieldStringValue = "tokenpulse-export." + (format == .markdown ? "md" : format.rawValue)
         if panel.runModal() == .OK, let url = panel.url {
+            let hideNames = !model.showNames
             DispatchQueue.global(qos: .userInitiated).async {
                 let text = SanitizedExporter.export(entries: filtered, columns: columns, format: format,
-                                                    fx: fx, currencyCode: code,currentFX:fxLabel)
+                                                    fx: fx, currencyCode: code,currentFX:fxLabel,hideNames:hideNames)
                 do { try Data(text.utf8).write(to: url, options: .atomic) }
                 catch { DispatchQueue.main.async { NSApp.presentError(error) } }
             }
         }
     }
 
+    private var scan: ScanStatus {
+        let current = ScanStatus(model.snap)
+        if let latest = model.scanStatus, latest.scanTime > current.scanTime { return latest }
+        return current
+    }
     private func settingsJSON() -> String? {
         let settings = DisplaySettings(
-            sources:syncManager.rows,scanTime:max(0,model.snap.lastScanAt.timeIntervalSince1970),addedRecords:model.snap.addedRecords,skippedFiles:model.snap.skippedFiles,sharing:!syncManager.sharedDirectory.isEmpty,codexOn:model.sourceConfig.codexEnabled,
+            sources:syncManager.rows,scanTime:scan.scanTime,addedRecords:scan.addedRecords,skippedFiles:scan.skippedFiles,sharing:!syncManager.sharedDirectory.isEmpty,codexOn:model.sourceConfig.codexEnabled,
             rapidEnabled:model.alertConfig.rapid==true && model.alertConfig.enabled && model.alertConfig.notify5h,
             sourceMessage:[model.sourceMessage,syncManager.issue].filter{!$0.isEmpty}.joined(separator:" · "),
             conflicts:syncManager.result.conflicts.count,conflictTokens:syncManager.result.conflicts.reduce(0){$0+$1.inputTokens+$1.outputTokens},
-            localNames: model.displayNames,
+            showNames: model.showNames, localNames: model.displayNames,
             budget: BudgetStatus.compute(snap: model.snap, config: model.budgetConfig,
                                          now: Date(timeIntervalSince1970: model.now)),
             fx: model.fx, currency: model.currency.rawValue, currencySymbol: model.currency.symbol,
@@ -310,8 +329,9 @@ final class Insights: NSObject, WKScriptMessageHandler, WKNavigationDelegate, NS
             }
         }
         let revision = model.snap.quota.revision
-        let meta = QuotaMetaPayload(reviews: lastQuotaRevision == revision ? nil : RapidReview.replay(model.snap.quota.history,now:now),quota: lastQuotaRevision == revision ? nil : model.snap.quota, now: now, etaByKey: etas)
-        lastQuotaRevision = revision
+        let status = scan
+        let meta = QuotaMetaPayload(scan:lastScan == status ? nil : status, reviews: lastQuotaRevision == revision ? nil : RapidReview.replay(model.snap.quota.history,now:now),quota: lastQuotaRevision == revision ? nil : model.snap.quota, now: now, etaByKey: etas)
+        lastScan = status; lastQuotaRevision = revision
         guard let raw = try? JSONEncoder().encode(meta), let json = String(data: raw, encoding: .utf8) else { return }
         web.callAsyncJavaScript("if(window.receiveTick)window.receiveTick(JSON.parse(payload));return true",
                                 arguments: ["payload": json], in: nil, in: .page, completionHandler: nil)
