@@ -1,0 +1,204 @@
+
+import SwiftUI
+import SQLite3
+extension Insights {
+    func captureTabs(_ tabs:[Int], dir: URL) {
+        guard let tab = tabs.first else { QA.finish();return }
+        web.evaluateJavaScript("tabIndex=\(tab);render();window.scrollTo(0,0);if(tabIndex===0)document.querySelector('[data-sess]')?.closest('.split')?.scrollIntoView({block:'center'});if(tabIndex===1)document.querySelector('.quotaLine')?.scrollIntoView({block:'center'});true") { _,_ in
+            DispatchQueue.main.asyncAfter(deadline: .now()+0.3) {
+                self.captureSnapshot(to:dir.appendingPathComponent("qa-\(tab).png")) {
+                    self.captureTabs(Array(tabs.dropFirst()),dir:dir)
+                }
+            }
+        }
+    }
+
+    func audit(_ n: Int) {
+        window.setFrameOrigin(NSPoint(x:-6000,y:0))
+        window.orderBack(nil)
+        onReady = { [self] in
+            onReady = nil
+            web.evaluateJavaScript("""
+            period=3;tabIndex=3;sessionFilter='A';projectFilter='alpha';sourceFilter='CLI';
+            model='gpt-6.3-astra';kind=5;focusSlice=[data.now-60,data.now-10].join(',');
+            sort='t';dir=1;page=1;render();window.scrollTo(0,100);
+            window.oldY=window.scrollY;window.oldGen=data.generation;
+            $('curSelect').value='CNY';$('curSelect').dispatchEvent(new Event('change',{bubbles:true}));true
+            """) { _, error in
+                if let error { print(error); exit(2) }
+                self.model.theme = .light
+                self.model.numberStyle = .chinese
+                self.model.reduceMotion = true
+                self.model.budgetConfig.dailyBudgetUsd = 35
+                self.model.cacheConfig.minInputTokens = 5800
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
+                    self.web.evaluateJavaScript("""
+                    (()=>{
+                       const check=(test,msg)=>{if(!test)throw Error(msg)};
+                       check(data.currency==='CNY'&&$('curSelect').value==='CNY'&&money(localFee(rows[0]))==='¥7.00','currency');
+                       check(data.numberStyle==='万亿'&&document.documentElement.dataset.theme==='light'&&data.reduceMotion,'display');
+                       check(data.budget.dailyBudgetUsd===35&&data.cacheConfig.minInputTokens===5800,'rules');
+                       check(page===1&&displayedIndices.length===26&&data.generation===oldGen&&rows.length===\(n),'filter '+[page,displayedIndices.length,data.generation,oldGen,rows.length]);
+                       check(window.scrollY===oldY,'scroll');
+                       check(summary([{...rows[0],fxs:{CNY:6.5}},rows[0]]).f===13.5,'saved currency');
+                       check(renderQuota().includes('重置点后待确认用量 1 条')&&renderQuota().includes('26 条用量记录'),'cycle');
+                       check(renderDiagnostics(rows,data.now-100,data.now).includes('重试记录 1'),'retry');
+                       selectedExportCols=['project','session','fee_local','time'];
+                       for(const btn of document.querySelectorAll('[data-export]'))btn.click();
+                       return true;
+                    })()
+                    """) { result, error in
+                        guard result as? Bool == true, error == nil else { print("UI failed",error as Any);exit(2) }
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
+                            guard QA.formats.count == 3 else { print("export bridge failed",QA.formats);exit(2) }
+                            print("[PASS] WKWebView \(n) rows, settings, scroll, quota, retry, 26 matching rows across pages, 3 exports")
+                            guard n == 2000 else { QA.finish(); return }
+                            let test = try! String(contentsOfFile:"tests/Features.js", encoding:.utf8)
+                            self.web.evaluateJavaScript(test) { ok,err in
+                                guard ok as? Bool == true else { print("2.2 web check failed",err as Any);exit(6) }
+                                print("[PASS] 2.2 WKWebView tasks, projections, filters, cycles, two-point drilldown, pricing")
+                                if let out = ProcessInfo.processInfo.environment["QA_SCREENS"] {
+                                    self.captureTabs([5,1,2,4,0], dir:URL(fileURLWithPath:out))
+                                } else { QA.finish() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+@main struct QA {
+    static let domain = "local.TokenPulse.webtest." + UUID().uuidString
+    static var formats = Set<String>()
+    static func validate(_ rows: [Entry], _ columns: [String], _ format: ExportFormat, _ code: String, _ fx: Double) {
+        guard code == "CNY", fx == 7, rows.count == 26, rows.first!.t < rows.last!.t,
+              rows.allSatisfy({ $0.proj == "alpha" && $0.sid == "A" && $0.cmp == "explicit" }) else { exit(4) }
+        let text = SanitizedExporter.export(entries: rows, columns: columns, format: format, fx: fx, currencyCode: code)
+        guard text.components(separatedBy: "alpha").count == 27, !text.contains("beta") else { exit(5) }
+        formats.insert(format.rawValue)
+    }
+    static func finish() {
+        UserDefaults.standard.removePersistentDomain(forName:domain)
+        exit(0)
+    }
+    static func testNames(_ m:Model) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try #"{"id":"a","thread_name":"旧标题"}"#.write(to:root.appendingPathComponent("session_index.jsonl"),atomically:true,encoding:.utf8)
+        var db:OpaquePointer?
+        precondition(sqlite3_open(root.appendingPathComponent("state_12.sqlite").path,&db)==SQLITE_OK)
+        let sql = """
+        CREATE TABLE projects(id,name);
+        CREATE TABLE project_roots(project_id,path);
+        CREATE TABLE threads(id,name,cwd,project_id,agent_nickname,updated_at);
+        CREATE TABLE thread_spawn_edges(child_thread_id,parent_thread_id);
+        INSERT INTO projects VALUES('pr','工作项目');
+        INSERT INTO project_roots VALUES('pr','/folder/app');
+        INSERT INTO threads VALUES('a','会话甲','/folder/app/part',NULL,NULL,3),
+            ('b','会话乙','/fixtures/Documents/Codex/2025-01-01/sample-thread',NULL,NULL,2),
+            ('c',NULL,'/folder/app/part',NULL,'子线程',1),('d','无关对话','/else',NULL,NULL,0);
+        INSERT INTO thread_spawn_edges VALUES('c','a');
+        """
+        precondition(sqlite3_exec(db,sql,nil,nil,nil)==SQLITE_OK)
+        sqlite3_close(db)
+        let ids=["a","b","c"].map { anonKey($0,prefix:"s") }
+        let labels = LocalNames.load(root:root,sessions:Set(ids))
+        precondition(labels.threads[ids[0]]=="会话甲" && labels.threads[ids[1]]=="会话乙" && labels.threads[ids[2]]=="会话甲 ↳ 子线程")
+        precondition(labels.threads.count==3 && Set(labels.projects.values)==Set(["工作项目","会话乙"]))
+        let store=QuotaStore(defaults:m.defaults,loadPersisted:false)
+        let samples=["a","b"].map { id in QuotaParser.parseRateLimits(["primary":["window_minutes":300,"used_percent":20,"resets_at":1797681600]],sampledAt:1797681300,accountKey:id)! }
+        store.ingest(samples,persist:false)
+        let match=CodexDisplayAccount.match(["workspaceRouting":["chatgptAccountId":"a"],"account":["type":"chatgpt","email":"example@example.test","workspaceName":"空间甲"]],pools:store.state.orderedPools)
+        let key=QuotaStore.poolKey(product:"codex",accountKey:"a",limitId:"default")
+        precondition(match.count==1 && match[key]=="空间甲 · exa•••@example.test")
+        precondition(CodexDisplayAccount.match(["account":["email":"x@a.test"]],pools:store.state.orderedPools).isEmpty)
+        let pool=store.state.pools[key]!
+        m.localNames.accounts=match
+        m.aliases[key]="我的工作区"
+        precondition(m.accountLabel(pool)=="我的工作区")
+        m.showNames=false
+        precondition(m.displayNames==LocalNames() && m.accountLabel(pool)==pool.accountLabel)
+        m.aliases=[:];m.showNames=true
+        print("[PASS] Local project, renamed thread, child, masked account, wrong pool, alias and privacy")
+    }
+
+    static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let suite = UserDefaults(suiteName: domain)!
+        let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+        AppDelegate.configureIcon(item.button!)
+        precondition(item.button!.title.isEmpty && item.button!.imagePosition == .imageOnly && item.button!.image?.isTemplate == true)
+        let m = Model(defaults: suite)
+        if CommandLine.arguments[1]=="2000" {
+            try! testNames(m)
+            let feed=Feed(defaults:suite)
+            feed.changed={m.market=$0}
+            let original=PortableSettings(m)
+            var edited=original;edited.budget.dailyBudgetUsd=99
+            do {try PortableSettings.restore(edited,model:m,feed:feed){false};fatalError()}catch{}
+            precondition(PortableSettings(m)==original)
+            try! PortableSettings.restore(edited,model:m,feed:feed){PortableSettings(m)==edited}
+            let text=String(decoding:try! JSONEncoder().encode(edited),as:UTF8.self)
+            precondition(!text.contains("deviceKey") && !text.contains("workspace") && !text.contains("dedupe"))
+            try! PortableSettings.restore(original,model:m,feed:feed){PortableSettings(m)==original}
+            print("[PASS] Configuration round trip, allowlist and forced rollback")
+        }
+        m.currency = .USD; m.fallback = 7
+        let l = Ledger(URL(fileURLWithPath:"fixtures"),quotaStore:QuotaStore(defaults:suite))
+        let n = Int(CommandLine.arguments[1])!
+        let now = floor(Date().timeIntervalSince1970)
+        m.now = now
+        let quota = QuotaParser.parseRateLimits(["primary":["window_minutes":300,"resets_at":now-10,"used_percent":99]], sampledAt:now-30,accountKey:nil)!
+        l.quotaStore.ingest([quota],persist:false)
+        let key = l.quotaStore.state.primaryPool!.poolKey
+        var s = Snapshot()
+        s.quota = l.quotaStore.state
+        var u = Usage(["input_tokens":1000], "gpt-6.3-astra","default")
+        u.usd = 1
+        for i in 0..<n {
+            let time = i == 26 ? now-10 : now-Double(12+i%30)
+            var r = Record(when:Date(timeIntervalSince1970:time),model:"gpt-6.3-astra",tier:"default",effort:"",duration:2,
+                           result:i == 30 ? "retry" : "usage",amount:u)
+            r.quotaPool = i < 27 ? key : "unrelated"
+            if i == 28 { r.product = "import"; r.quotaPool = key }
+            r.sessionKey = i == 27 ? "B" : "A"; r.project = i < 29 ? "alpha" : "beta"
+            r.source = "CLI"; r.compaction = i == 28 ? "" : "explicit"
+            s.entries.append(Entry(r))
+        }
+        m.snap = s
+        let win = Insights(model:m,ledger:l,feed:Feed(defaults:suite),syncManager:SyncManager(defaults:suite),
+                           alertEngine:QuotaAlertEngine(defaults:suite,sink:MockNotificationSink()))
+        m.changed = { win.syncSettings() }
+        if n == 2000 {
+            let delegate = AppDelegate()
+            delegate.item = item
+            delegate.model = m
+            delegate.pop.animates = false
+            delegate.pop.contentViewController = NSHostingController(rootView:Dashboard(m:m))
+            item.button!.target = delegate
+            item.button!.action = #selector(AppDelegate.openPanel)
+            DispatchQueue.main.async {
+                item.button!.performClick(nil)
+                precondition(delegate.pop.isShown && item.button!.title.isEmpty)
+                item.button!.performClick(nil)
+                precondition(!delegate.pop.isShown)
+                delegate.openMonitor()
+                precondition(delegate.monitor?.isVisible == true && delegate.monitor?.level == .floating)
+                delegate.monitor?.orderOut(nil)
+                NSStatusBar.system.removeStatusItem(item)
+                print("[PASS] Icon click, popover open/close and floating task monitor")
+                // Opening the menu resets the live clock. Restore the fixture before checking the exclusive upper bound.
+                m.now = now
+                win.audit(n)
+            }
+        } else {
+            NSStatusBar.system.removeStatusItem(item)
+            win.audit(n)
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now()+70){ print("UI timeout");exit(3) }
+        withExtendedLifetime(win){app.run()}
+    }
+}

@@ -1,0 +1,1469 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<style>
+:root{color-scheme:dark;--bg:#0b0c10;--surface:#14161c;--surface2:#191c24;--border:#262933;--border2:#333847;--text:#f5f7fb;--muted:#8f95a5;--blue:#5995ff;--teal:#34d3b3;--green:#4ec98f;--red:#ff6b72;--amber:#f0b44c;--dim:#252834;--stroke:#4488ff;--hover:#222633;--head:#101218ee;--input:#181b23;--tipbg:#222633f5;--tiptext:#fff;--tagbg:#1b2842;--tagfg:#9ec4ff;--tagbd:#324a73;--metricgrad:linear-gradient(155deg,#191d28 0%,#13151c 75%);--shadow:0 2px 10px #0004;--chev:#9aa2b4}
+:root[data-theme="light"]{color-scheme:light;--bg:#f3f5f9;--surface:#ffffff;--surface2:#f7f8fc;--border:#e2e6ef;--border2:#cfd6e4;--text:#141824;--muted:#5e6679;--blue:#2563eb;--teal:#0d9488;--green:#137340;--red:#B32234;--amber:#974B06;--dim:#e8ecf4;--stroke:#2563eb;--hover:#edf1f8;--head:#fffffff0;--input:#ffffff;--tipbg:#1d2230f5;--tiptext:#fff;--tagbg:#eaf1ff;--tagfg:#1d4ed8;--tagbd:#c3d7fe;--metricgrad:linear-gradient(155deg,#ffffff 0%,#f6f8fd 75%);--shadow:0 1px 6px #1018280e;--chev:#5e6679}
+@media(prefers-color-scheme:light){:root[data-theme="system"]{color-scheme:light;--bg:#f3f5f9;--surface:#ffffff;--surface2:#f7f8fc;--border:#e2e6ef;--border2:#cfd6e4;--text:#141824;--muted:#5e6679;--blue:#2563eb;--teal:#0d9488;--green:#137340;--red:#B32234;--amber:#974B06;--dim:#e8ecf4;--stroke:#2563eb;--hover:#edf1f8;--head:#fffffff0;--input:#ffffff;--tipbg:#1d2230f5;--tiptext:#fff;--tagbg:#eaf1ff;--tagfg:#1d4ed8;--tagbd:#c3d7fe;--metricgrad:linear-gradient(155deg,#ffffff 0%,#f6f8fd 75%);--shadow:0 1px 6px #1018280e;--chev:#5e6679}}
+:root[data-reduce-motion="1"] *{transition:none!important;animation:none!important}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);margin:0;font:13px/1.48 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+button,select,input{font:inherit;color:inherit;border-radius:8px;transition:background .14s ease,border-color .14s ease,color .14s ease}
+button,select{cursor:pointer;border:none;background:transparent;white-space:nowrap;padding:6px 11px}
+button:hover{background:var(--hover)}
+input[type="text"],input[type="number"],input[type="date"]{background:var(--input);border:1px solid var(--border);padding:5px 9px;color:var(--text)}
+select{appearance:none;-webkit-appearance:none;padding:6px 28px 6px 11px;border:1px solid var(--border2);max-width:196px;background:linear-gradient(45deg,transparent 50%,var(--chev) 50%) calc(100% - 13px) 52%/5px 5px no-repeat,linear-gradient(135deg,var(--chev) 50%,transparent 50%) calc(100% - 8px) 52%/5px 5px no-repeat,var(--input)}
+select:hover{background-color:var(--hover);border-color:var(--blue)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+header,.row,.actions,.legend,.nav,main,.tabs,.col,.wrap{display:flex;align-items:center}
+.wrap{flex-wrap:wrap;gap:8px}
+header{background:var(--head);border-bottom:1px solid var(--border);height:58px;padding:0 24px;gap:20px;position:sticky;top:0;z-index:5;backdrop-filter:blur(18px)}
+.brand{display:flex;align-items:center;gap:9px;font-size:16px;font-weight:710;letter-spacing:-.4px}
+.nav{gap:2px;color:var(--muted);height:100%}
+.nav button{height:100%;position:relative;padding:0 14px;font-size:13.5px;font-weight:530;border-radius:0}
+.nav button:hover{color:var(--text);background:transparent}
+.nav button.on{color:var(--text);font-weight:600}
+.nav button.on:after{content:"";position:absolute;left:10px;right:10px;height:2.5px;bottom:0;background:var(--stroke);border-radius:3px 3px 0 0}
+.space{flex:1}.actions{gap:8px}.row{justify-content:space-between;gap:10px}.col{flex-direction:column;align-items:stretch;gap:12px}
+.tabs{background:var(--surface2);border:1px solid var(--border);padding:3px;border-radius:9px;gap:2px;color:var(--muted)}
+.tabs button{padding:4px 11px;font-size:12.5px;border-radius:6px}.tabs button.on{color:var(--text);background:var(--hover);box-shadow:0 1px 2px #0002;font-weight:580}
+.border{border:1px solid var(--border2);background:var(--surface2)}.border:hover{border-color:color-mix(in srgb,var(--blue) 55%,var(--border2))}
+.iconBtn{display:inline-flex;align-items:center;gap:6px}
+.primary{background:var(--blue);color:#fff;font-weight:560}.primary:hover{filter:brightness(1.08);background:var(--blue)}
+.danger{border:1px solid color-mix(in srgb,var(--red) 42%,transparent);color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
+.muted,small{color:var(--muted)}small{font-size:12px}
+.blue{color:var(--blue)}.green{color:var(--green)}.red{color:var(--red)}.gold{color:var(--amber)}.teal{color:var(--teal)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:1px}
+main{width:min(100%,1520px);flex-direction:column;align-items:stretch;gap:15px;padding:18px 24px 28px;margin:auto}
+h1,h2,h3,p{margin:0}h1{font-size:19px;font-weight:680;letter-spacing:-.2px}h2{font-size:14.5px;font-weight:620}h3{font-size:13.5px;font-weight:620}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.cards4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}
+.box{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px 18px;min-width:0;box-shadow:var(--shadow)}
+.qcard{display:flex;flex-direction:column;justify-content:space-between;gap:14px;background:var(--metricgrad)}
+.metric{background:var(--metricgrad);padding:15px 18px 12px;position:relative}
+.metric .big{font-weight:710;letter-spacing:-.8px;font-size:29px;line-height:1.18;margin:4px 0 6px}
+.metric .label{font-size:12.5px;font-weight:540;color:var(--muted)}
+.badge{width:30px;height:30px;display:grid;place-items:center;border-radius:9px;background:var(--tagbg);color:var(--blue);position:absolute;right:16px;top:14px}
+.metric .sub{min-height:38px;color:var(--muted);line-height:1.58;font-size:12px}
+.spark{width:100%;height:34px;display:block;margin-top:6px}
+.grid{display:grid;gap:4px;margin:12px 0 6px}
+.cell{height:13px;border-radius:3px;background:var(--dim);min-width:0;cursor:pointer}
+.cell:hover,.block:hover{outline:1.5px solid var(--text)}
+.axis{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:4px}
+.legend{gap:10px;color:var(--muted);font-size:11.5px;flex-wrap:wrap}
+.health{display:grid;grid-template-columns:165px 1fr 78px;align-items:center;gap:10px;margin-top:9px}
+.track{display:grid;grid-template-columns:repeat(32,1fr);gap:3px}.block{height:14px;border-radius:3px;cursor:pointer}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;border:1px solid var(--tagbd);background:var(--tagbg);color:var(--tagfg);padding:2px 8px;border-radius:6px;white-space:nowrap;font-weight:520}
+.tag.warn{border-color:color-mix(in srgb,var(--amber) 45%,transparent);background:color-mix(in srgb,var(--amber) 14%,transparent);color:var(--amber)}
+.tag.err{border-color:color-mix(in srgb,var(--red) 45%,transparent);background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
+.tag.ok{border-color:color-mix(in srgb,var(--green) 45%,transparent);background:color-mix(in srgb,var(--green) 14%,transparent);color:var(--green)}
+.ringWrap{display:flex;align-items:center;gap:20px;margin-top:8px}
+.svgRing{width:100px;height:100px;flex:0 0 100px;position:relative;display:grid;place-items:center}
+.svgRing svg{width:100px;height:100px;display:block}
+.svgRing .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
+.svgRing .center strong{font-size:19px;font-weight:720;letter-spacing:-.5px;line-height:1.15}
+.svgRing .center small{font-size:11px;margin-top:1px}
+.donutBox{width:124px;height:124px;flex:0 0 124px;position:relative;display:grid;place-items:center}
+.donutBox svg{width:124px;height:124px;display:block}
+.donutBox .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-align:center;padding:12px}
+.donutBox .center strong{font-size:16px;font-weight:700;line-height:1.2}
+.parts{flex:1;min-width:0}
+.part{display:grid;grid-template-columns:1fr auto 52px;gap:8px;align-items:center;padding:5px 0;font-size:12.5px}
+.kvGrid{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:12.5px;align-items:baseline;flex:1;min-width:0}
+.kvGrid .k{color:var(--muted);font-size:12px;white-space:nowrap}
+.kvGrid .v{font-weight:530;overflow:hidden;text-overflow:ellipsis}
+.qFoot{padding-top:10px;border-top:1px solid color-mix(in srgb,var(--border) 80%,transparent)}
+.ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.right{text-align:right}.left{text-align:left}
+.table{padding:0;overflow:hidden}.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap}
+table.fitTable{table-layout:fixed}
+table.fitTable th,table.fitTable td{padding:10px 8px;overflow:hidden;text-overflow:ellipsis}
+table.fitTable td:first-child,table.fitTable th:first-child{padding-left:14px}
+table.fitTable td:last-child,table.fitTable th:last-child{padding-right:14px}
+.trunc{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cellTrunc{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.subMeta{display:flex;align-items:center;gap:5px;margin-top:2px;font-size:11.5px;color:var(--muted);overflow:hidden}
+.subMeta .tag{padding:0 5px;font-size:10.5px;line-height:1.5}
+th,td{padding:11px 11px;border-bottom:1px solid var(--border)}
+th{font-size:11.5px;font-weight:560;background:var(--surface2);color:var(--muted)}
+th[data-sort]{cursor:pointer}th[data-sort]:hover{color:var(--text)}
+td{font-size:12.5px}td:first-child,th:first-child{padding-left:16px}td:last-child,th:last-child{padding-right:16px}
+tbody tr:last-child td{border-bottom:0}
+tbody tr[data-row]:hover,.hover{background:var(--hover);cursor:pointer}
+tbody tr[data-sess]:hover,tbody tr[data-proj]:hover{background:var(--hover);cursor:pointer}
+td small{display:block;margin-top:1px}
+.detail td{background:var(--surface2);padding:12px 16px;white-space:normal;text-align:left}
+.detail span{display:inline-block;margin:3px 18px 3px 0;font-size:12px}
+.pager{padding:10px 15px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)}
+.empty{padding:36px;text-align:center;color:var(--muted)}
+.quote{font-size:23px;font-weight:660;letter-spacing:-.4px}
+.info{font-size:12px;line-height:1.65;color:var(--muted)}
+.banner{padding:10px 14px;border-radius:10px;font-size:12.5px;border:1px solid var(--border);background:var(--surface2)}
+.banner.warn{border-color:color-mix(in srgb,var(--amber) 45%,transparent);background:color-mix(in srgb,var(--amber) 11%,transparent);color:var(--amber)}
+.banner.err{border-color:color-mix(in srgb,var(--red) 45%,transparent);background:color-mix(in srgb,var(--red) 11%,transparent);color:var(--red)}
+.rate{color:var(--tagfg);background:var(--tagbg);border:1px solid var(--tagbd);border-radius:8px;padding:5px 10px;font-size:12px;font-weight:540}
+.barbg{height:7px;border-radius:4px;background:var(--dim);overflow:visible;position:relative}
+.barfill{height:100%;border-radius:4px}
+.refline{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text);border-radius:2px;box-shadow:0 0 4px #0006}
+.tip{position:fixed;z-index:9;pointer-events:none;max-width:340px;white-space:pre-line;background:var(--tipbg);box-shadow:0 8px 24px #0005;border:1px solid var(--border2);color:var(--tiptext);font-size:12px;border-radius:9px;padding:8px 12px}
+.titleline{display:flex;align-items:baseline;gap:10px}
+.hbars{display:flex;align-items:flex-end;gap:4px;height:80px;margin-top:10px}
+.hbar{flex:1;min-width:6px;background:var(--blue);border-radius:3px 3px 0 0;opacity:.85;cursor:pointer}
+.hbar:hover{opacity:1}
+.chartSvg{width:100%;height:auto;max-height:225px;display:block;margin-top:10px}
+.formGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;align-items:end}
+.field{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--muted)}
+.chkGroup{display:flex;flex-wrap:wrap;gap:8px;font-size:12px}
+.chkGroup label{display:flex;align-items:center;gap:4px;cursor:pointer}
+.ico{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+@media(max-width:1040px){.cards,.cards4,.split{grid-template-columns:1fr}.dateExtra{display:none}header{padding:0 14px;gap:10px}main{padding:14px}}
+.compact{padding:10px 16px}.pad{padding:13px 16px}
+.scope{margin-top:-5px}.scope input{width:205px}
+.subtle{color:var(--muted);font-size:12px;margin:7px 0}
+.taskRow{border-top:1px solid var(--border);padding:12px 0 4px}
+.taskRow details{padding:4px 0 2px 12px;border-left:2px solid var(--border2)}
+details summary{cursor:pointer;color:var(--blue);padding:4px}
+.ctxBars{display:flex;align-items:end;height:104px;gap:4px;background:repeating-linear-gradient(0deg,var(--border) 0 1px,transparent 1px 25%)}
+.ctxBar{height:100%;display:flex;align-items:end;flex:1;max-width:60px;padding:0}
+.ctxBar i{display:block;width:100%;border-radius:4px 4px 0 0}
+.ctxBar:hover{opacity:.75}
+[data-turn]{cursor:pointer}
+.plotHit{cursor:crosshair}
+.chartControls{margin-top:10px;min-height:30px}
+.chartControls b{font-size:15px;color:var(--blue)}
+.chartControls button{font-size:12px;padding:4px 10px}
+.tip{overflow-wrap:anywhere;max-height:65vh;overflow:hidden}
+.rankName{display:-webkit-box;white-space:normal;overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;font-weight:560;line-height:1.45}
+.scope .tag{max-width:340px;overflow:hidden;text-overflow:ellipsis}
+.accountTag{max-width:430px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+details .scroll{max-height:280px}
+@media(max-width:1150px){.nav button{padding:0 7px;font-size:12px}.nav{overflow-x:auto}.brand{font-size:0;gap:0}header{gap:8px;padding:0 10px}.tabs{flex-wrap:wrap}}
+</style>
+<header>
+  <div class="brand"><svg width="24" height="24" viewBox="0 0 30 30"><rect width="30" height="30" rx="8" fill="#13353e"/><path d="M4 16h5l3-9 4 16 4-12 2 5h4" stroke="#67ebcd" fill="none" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>TokenPulse</div>
+  <div class="nav" id="nav"></div>
+  <div class="space"></div>
+  <div class="actions" id="controls"></div>
+</header>
+<main id="main">正在读取本机使用记录…</main>
+<div class="tip" id="tip" hidden></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const send=msg=>window.webkit?.messageHandlers?.pulse?.postMessage(msg);
+const esc=x=>String(x??'').replace(/[&<>"']/g,v=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[v]));
+const num=x=>Number(x||0).toLocaleString('en-US');
+const pad=x=>('0'+x).slice(-2);
+const dateOf=t=>new Date(t*1000);
+const dayStr=t=>{const d=dateOf(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const timeStr=t=>{if(!t)return '暂无';const d=dateOf(t);return dayStr(t)+' '+[d.getHours(),d.getMinutes(),d.getSeconds()].map(pad).join(':')};
+const shortTime=t=>{if(!t)return '—';const d=dateOf(t);return pad(d.getMonth()+1)+'/'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes())};
+const tinyDay=t=>dayStr(t).slice(5).replace('-','/');
+const pct=x=>isFinite(x)?(x*100).toFixed(1)+'%':'—';
+const pctRaw=x=>isFinite(x)?(Math.abs(x-Math.round(x))<0.05?Math.round(x)+'%':x.toFixed(1)+'%'):'—';
+function fmt(v){
+  const n=Number(v||0);
+  if(data&&data.numberStyle==='万亿'){
+    if(n>=1e8)return +(n/1e8).toFixed(2)+'亿';
+    if(n>=1e4)return +(n/1e4).toFixed(2)+'万';
+    return num(n);
+  }
+  for(const [b,s] of [[1e9,'B'],[1e6,'M'],[1e3,'K']])if(n>=b)return +(n/b).toFixed(2)+s;
+  return num(n);
+}
+function fmtCD(sec){
+  const s=Math.max(0,Math.floor(sec||0));
+  const d=Math.floor(s/86400),h=Math.floor((s%86400)/3600),m=Math.floor((s%3600)/60),sc=s%60;
+  if(d>0)return d+'天 '+h+'小时 '+pad(m)+'分';
+  if(h>0)return h+'小时 '+pad(m)+'分 '+pad(sc)+'秒';
+  return pad(m)+':'+pad(sc);
+}
+function fmtDur(sec){
+  const v=Number(sec||0);
+  if(v<=0)return '—';
+  if(v<60)return v.toFixed(1)+'s';
+  const m=Math.floor(v/60), s=Math.round(v%60);
+  if(m<60)return m+'m '+pad(s)+'s';
+  const h=Math.floor(m/60), rm=m%60;
+  return h+'h '+pad(rm)+'m';
+}
+const effectiveRate=r=>r.fxs?.[data.currency]??data.currencyRate??1;
+const localFee=r=>r.fee==null?null:r.fee*effectiveRate(r);
+const usdMoney=(v,d=2)=>v==null?'—':'$'+v.toFixed(d);
+const money=(v,d=2)=>{
+  if(v==null||!isFinite(v))return '—';
+  return (data?.currencySymbol||'$')+v.toFixed(data?.currency==='JPY'&&d<=2?0:d);
+};
+const cost=v=>v==null?'—':money(v,v<0.01?5:4);
+const dot=(s,c)=>'<span class="'+c+'"><i class="dot"></i>'+esc(s)+'</span>';
+const shortModel=m=>esc(String(m||'未知模型').replace(/^gpt-([\d.]+)-(.+)$/,(_,n,x)=>'GPT-'+n+' '+x[0].toUpperCase()+x.slice(1)));
+
+// Crisp inline vector icons (zero emoji inconsistency)
+const svgIco=(d,sz=15,cls='')=>'<span class="ico '+cls+'"><svg width="'+sz+'" height="'+sz+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg></span>';
+const ICO={
+  ok:svgIco('<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>',15,'green'),
+  warn:svgIco('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',15,'gold'),
+  err:svgIco('<polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',15,'red'),
+  wait:svgIco('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',15,'blue'),
+  refresh:svgIco('<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',13),
+  sun:svgIco('<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',14),
+  moon:svgIco('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',14),
+  sys:svgIco('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',14)
+};
+
+const icons=['M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4','m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5','M5 4h14v17l-3-2-4 2-4-2-3 2zM9 9h6M9 14h5'];
+const colors=['#528fea','#ecb841','#39b789','#ac8af5','#ee7968','#47bdcc','#bbca77','#c677ad'];
+const tabNames=['用量概览','额度','速度与诊断','请求明细','价格与运维','任务树'];
+const periods=['今日','近 7 天','本月','近 30 天','全部','自定义'];
+const exportColList=[['device','匿名设备'],['product','来源产品'],['turn','匿名轮次'],['request','匿名请求'],['request_evidence','请求 ID 依据'],['response','返回模型'],['response_evidence','返回模型依据'],['stream','流式时长(秒)'],['status','原始状态'],['retries','重试次数'],['price_source','价格版本'],['fx_source','汇率来源'],['fx_rate','换算率'],['time','时间'],['model','模型'],['tier','档位'],['result','结果'],['source','来源'],['project','项目'],['session','匿名会话'],['input','输入'],['cached','缓存读取'],['writes','缓存写入'],['output','输出'],['reasoning','推理'],['duration','耗时'],['ttft','首字延迟'],['tools','工具调用'],['fee_usd','费用USD'],['fee_local','费用本地']];
+
+let data=null, rows=[], displayedIndices=[];
+let tabIndex=0, period=3, model='', sourceFilter='', sessionFilter='', projectFilter='', heat=0, page=0, kind=0, sort='t', dir=-1, expanded='', tier='Standard', longCtx=0, focusSlice='';
+let quotaPeriod='5h', sessSort='usd', customStart='', customEnd='';
+let selectedExportCols=exportColList.map(x=>x[0]).filter(x=>x!=='project');
+
+function loadPrefs(){
+  try{
+    const s=JSON.parse(localStorage.getItem('tp_ui_v21')||'{}');
+    if(typeof s.period==='number')period=s.period;
+    if(typeof s.model==='string')model=s.model;
+    if(typeof s.sourceFilter==='string')sourceFilter=s.sourceFilter;
+    if(typeof s.heat==='number')heat=s.heat;
+    if(typeof s.sort==='string')sort=s.sort;
+    if(typeof s.dir==='number')dir=s.dir;
+    if(typeof s.quotaPeriod==='string')quotaPeriod=s.quotaPeriod;
+    if(Array.isArray(s.exportCols)&&s.exportCols.length)selectedExportCols=s.exportCols;
+  }catch(_){}
+}
+function savePrefs(){
+  try{localStorage.setItem('tp_ui_v21',JSON.stringify({period,model,sourceFilter,heat,sort,dir,quotaPeriod,exportCols:selectedExportCols}))}catch(_){}
+}
+loadPrefs();
+
+const tabs=(key,items,on,cls='tabs')=>'<div class="'+cls+'">'+items.map((x,i)=>'<button data-key="'+key+'" data-i="'+i+'" class="'+(on===i?'on':'')+'">'+esc(x)+'</button>').join('')+'</div>';
+
+function summary(a){
+  let q={n:0,i:0,o:0,c:0,w:0,a:0,f:0,uf:0,k:0,stop:0,err:0,rl:0,retry:0,unk:0,tools:0};
+  for(const v of a){
+    q.tools+=(v.tc||0);q.retry+=v.retries||0;if(v.r==='usage'&&v.status==='error')q.err++;
+    if(v.r==='usage'){
+      q.n++;q.i+=v.i;q.o+=v.o;q.c+=v.c;q.w+=v.w;q.a+=v.a;
+      if(v.fee!=null){q.f+=localFee(v);q.k++;if(v.ufee!=null)q.uf+=v.ufee*effectiveRate(v)}
+    } else if(v.r==='stop')q.stop++;
+    else if(v.r==='rate_limit')q.rl++;
+    else if(v.r==='retry')q.retry++;
+    else if(v.r==='error')q.err++;
+    else q.unk++;
+  }
+  q.t=q.i+q.o;
+  return q;
+}
+const midDay=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime()/1000;
+// Global filters, independently attributable cycles and task lifecycle.
+const sessionKey=r=>[r.dev||'local',r.prod,r.sid].join('|');
+let sessionScope='', keyword='', projKey='', turnFilter='', compareElapsed=true, traceRange=[], contextSession='', taskPage=0;
+let traceIndex=new Map(), stepCount=new Map(), projectNames=new Map(), workEnabled=false;
+const turnId=r=>r.tid&&r.sid?[r.dev||'local',r.prod,r.sid,r.tid].join('|'):'';
+const projectId=r=>r.pk||[r.dev||'local',r.prod,r.proj||'未知'].join('|');
+const labelProject=r=>projectNames.get(projectId(r))||r.proj||'未标注项目';
+const localRow=r=>r.prod==='codex'&&!r.dev;
+const displayThread=r=>localRow(r)&&data.localNames?.threads?.[r.sid]||'';
+const projectCaption=r=>localRow(r)&&data.localNames?.subtitles?.[r.pk]||'';
+const displayAccount=p=>p.accountConfirmed&&data.localNames?.accounts?.[p.poolKey]||p.accountLabel;
+const displayPool=p=>p.limitName||((p.limitId||'').toLowerCase()==='codex'?'Codex':p.limitId);
+const activePool=()=>data.quota?.pools?.[data.quota.activePoolKey]||Object.values(data.quota?.pools||{})[0];
+const loadingCycle=()=>period>=6&&period<=9;
+const cycleKind=()=>period<8?'5h':'7d';
+function indexData(){
+  traceIndex=new Map();stepCount=new Map();projectNames=new Map();
+  for(const t of data.turns||[])traceIndex.set('local|codex|'+t.sid+'|'+t.tid,t);
+  const seen=new Map(),collisions=new Set();
+  rows.forEach((r,i)=>{
+    r._index=i;
+    const label=(localRow(r)&&data.localNames?.projects?.[r.pk])||r.proj||'未标注项目',pk=projectId(r),id=turnId(r);
+    if(seen.has(label)&&seen.get(label)!==pk)collisions.add(label);
+    seen.set(label,pk);projectNames.set(pk,label);
+    if(id&&r.r==='usage')stepCount.set(id,(stepCount.get(id)||0)+1);
+  });
+  for(const [pk,label] of projectNames)if(collisions.has(label))projectNames.set(pk,label+' · '+(data.localNames?.subtitles?.[pk]||pk.slice(-6)));
+}
+function quotaPeriodRange(which=period){
+  const pool=activePool(),kind=which<8?'5h':'7d',w=pool?.windows?.[kind];
+  if(!w?.resetsAt||!w.windowMinutes)return null;
+  const width=w.windowMinutes*60, end=w.resetsAt, start=end-width;
+  if(which%2===0)return [start,end];
+  const previous=(data.quota.history||[]).filter(p=>p.poolKey===pool.poolKey&&p.kindKey===kind&&p.resetsAt&&p.resetsAt<=start+1&&p.t<p.resetsAt&&p.windowMinutes>0).at(-1);
+  return previous?[previous.resetsAt-previous.windowMinutes*60,previous.resetsAt]:null;
+}
+let filterKeys=[];
+let dims={dev:'',prod:'',rm:'',evidence:'',ridEvidence:''},drill=null;
+const dimension=(r,k)=>r[k]||(k==='dev'?'local':'unknown');
+const proof={direct:'直接字段',id:'同 ID 匹配',nearby:'时间邻近',unknown:'未知'};
+const names={dev:'设备',prod:'产品',rm:'返回模型',evidence:'模型依据',ridEvidence:'请求 ID 依据'};
+const reqKey=r=>[r.dev||'local',r.prod,r.rid].join('|');
+function moreFilters(){
+  return Object.keys(dims).map(k=>{
+    const values=new Set(rows.map(r=>dimension(r,k)));if(dims[k])values.add(dims[k]);if(k==='dev')for(const r of rows)for(const id of r.peers||[])values.add(id);
+    return '<select data-dim="'+k+'" aria-label="'+names[k]+'">'+opt('','全部'+names[k],dims[k])+[...values].map(x=>opt(x,(x==='local'?'本机':proof[x]||x),dims[k])).join('')+'</select>';
+  }).join('')+(drill?'<button class="primary" data-cmd="endDrill">本机 · '+esc(drill.name)+' · ('+timeStr(drill.lo)+', '+timeStr(drill.hi)+'] ×</button>':'');
+}
+function evidencePanel(u){
+  return '<div class="box col"><h3>请求与返回模型依据</h3>'+['ridEvidence','evidence','rm'].map(k=>{
+    const parts=new Map();
+    for(const r of u){const v=dimension(r,k);parts.set(v,(parts.get(v)||0)+1)}
+    return '<div class="wrap"><small>'+names[k]+'</small>'+[...parts].sort((a,b)=>b[1]-a[1]).map(([v,n])=>'<button class="border" data-proof="'+k+'" data-value="'+esc(v)+'">'+esc(proof[v]||v)+' · '+num(n)+'</button>').join('')+'</div>'
+  }).join('')+'<small>点击分组查看明细。时间邻近只提供线索，无法证实返回模型变化。</small></div>';
+}
+function reviewPanel(pool){
+  const w=pool.windows?.['5h'];if(!w)return '';
+  const groups=(data.reviews||[]).filter(x=>x.pool===pool.poolKey);
+  const current=groups.find(g=>g.reset===w.resetsAt),latest=current?.points.at(-1);
+  const status=!w.resetsAt?'缺少重置时间':data.now>=w.resetsAt?'已到重置点，等待新采样':data.now-w.sampledAt>300?'暂停 · 采样超过 5 分钟':latest?.t!==w.sampledAt?'等待同周期采样':latest.reason;
+  const outcome=g=>g.firstHit?'首次触顶 '+timeStr(g.firstHit):g.verified?'观察至重置前未触顶':'结果未知';
+  const lines=groups.map(g=>'<details data-tree="review'+g.reset+'"><summary>'+shortTime(g.reset)+' 重置 · '+outcome(g)+' · '+num(g.points.length)+' 个时刻'+(g.points.some(p=>p.confirmed)?' · 规则命中':'')+'</summary>'+
+    (reviewOpen.has(g.reset)?'<div class="scroll" style="max-height:240px"><table><tbody>'+g.points.slice().reverse().map(p=>'<tr><td class="left">'+timeStr(p.t)+'</td><td>'+pctRaw(p.remaining)+'</td><td class="'+(p.confirmed?'gold':'muted')+'">'+esc(p.reason)+'</td></tr>').join('')+'</tbody></table></div>':'')+'</details>').join('');
+  return '<div class="box col"><div class="row wrap"><h3>5 小时快速消耗 · '+esc(status)+'</h3><span class="tag">'+(data.rapidEnabled?'提醒已开启':'仅回测')+'</span></div><small>上次采样 '+timeStr(w.sampledAt)+'　下次重置 '+timeStr(w.resetsAt)+'　·　15 分钟内净增 ≥10 个百分点且剩余 ≤20%，连续两次确认</small><details data-tree="reviews"><summary>查看 '+groups.length+' 个周期的判断依据</summary><div class="info">回放按当时的采样判断。静默、开关和通知合并会影响实际推送。间隔过大或结尾缺失时无法确认未触顶。</div>'+lines+'</details></div>';
+}
+const reviewOpen=new Set();
+document.addEventListener('toggle',ev=>{
+  const name=ev.target.dataset?.tree||'';
+  if(!/^review\d/.test(name)||!ev.target.isConnected)return;
+  const k=Number(name.slice(6));
+  if(ev.target.open&&!reviewOpen.has(k)){reviewOpen.add(k);render()}
+  else if(!ev.target.open)reviewOpen.delete(k);
+},true);
+function manageButton(cmd,text,key=''){
+  return '<button class="border" data-manage="'+cmd+'" data-id="'+esc(key)+'">'+esc(text)+'</button>';
+}
+function sourcesPanel(){
+  const btn=manageButton,local=rows.filter(localRow),meta=data.diagnostics||{};
+  const range=(a,b)=>a?shortTime(a)+' – '+shortTime(b):'—';
+  const list=(data.sources||[]).map(s=>'<tr><td class="left">'+esc(s.kind)+'<br><small>'+esc(s.key)+'</small></td><td>'+(s.paused?'暂停':s.kind==='JSONL'||s.kind==='Claude Code'?'跟踪中':data.sharing&&s.kind==='设备 v2'?'共享中':'本地快照')+'</td><td>'+shortTime(s.synced)+'<br><small>'+range(s.first,s.last)+'</small></td><td>'+num(s.count)+' · +'+num(s.added)+' / '+num(s.duplicates)+' / '+num(s.skipped)+'<br><small>'+esc(s.reason)+'</small></td><td><div class="wrap">'+btn('pause',s.paused?'恢复':'暂停',s.key)+btn('retry','重扫',s.key)+btn('undo','撤销',s.key)+btn('remove','移除',s.key)+'</div></td></tr>').join('');
+  return '<div class="box col"><div class="row wrap"><div><h2>数据源与设备</h2><small>日月预算包含本机、外部及远端已计价用量。暂停保留上次数据，撤销或移除仅影响本机。</small></div><div class="wrap">'+btn('share',data.sharing?'停止共享':'选择共享目录')+(data.sharing?btn('syncNow','立即同步'):'')+'</div></div>'+
+    '<div class="wrap">'+btn('claude','添加 Claude Code')+btn('jsonl','添加 JSONL')+btn('agy','Antigravity 快照 · 实验')+btn('bundle','导入设备统计包')+'<small>均在预览后导入</small></div>'+
+    '<div class="scroll"><table><thead><tr><th class="left">类型 / 代号</th><th>状态</th><th>最近成功 / 范围</th><th>总条数 · 新增 / 重复 / 跳过</th><th class="left">管理</th></tr></thead><tbody><tr><td class="left">Codex · 本机</td><td>'+(data.codexOn?'跟踪中':'暂停')+'</td><td>'+shortTime(data.scanTime)+'<br><small>'+range(local.at(-1)?.t,local[0]?.t)+'</small></td><td>'+num(local.length)+' · +'+num(data.addedRecords||0)+' / '+num(data.skippedFiles||0)+' / '+num(meta.parseErrors||0)+'<br>'+num(meta.readableFiles||0)+' 文件<br><small>'+num(meta.parseErrors||0)+' 读取异常</small></td><td><div class="wrap">'+btn('codex',data.codexOn?'暂停':'恢复')+btn('rescan','重扫')+'</div></td></tr>'+list+'</tbody></table></div>'+
+    (data.conflicts?'<div class="banner warn">待核对 '+num(data.conflicts)+' 条，涉及 '+num(data.conflictTokens)+' Token，冲突副本未计入。</div>':'')+
+    (data.sourceMessage?'<div class="info">'+esc(data.sourceMessage)+'</div>':'')+
+    '<div class="wrap">'+btn('backup','导出配置')+btn('restore','恢复预览')+btn('revert','回滚配置')+'<small>外观、汇率、计价、预算和提醒规则 · 不含身份和数据源</small></div></div>';
+}
+function marketPanel(g,q){
+  const codes=['USD','CNY','EUR','JPY','GBP','HKD'];
+  const body=codes.map(code=>{
+    const usd=code==='USD',manual=code==='CNY'&&data.manual,rate=usd?1:manual?data.fx:code==='CNY'?q.rate:q.rates?.[code];
+    const stamp=q.stamps?.[code]??q.stamp;
+    const provider=usd?'基准':manual?'手动':!rate?'备用值':q.providers?.[code]||q.source;
+    return '<tr><td class="left">'+code+'</td><td>'+(rate?rate.toFixed(5):'—')+'</td><td>'+esc(provider)+'</td><td class="'+(!manual&&!usd&&data.now-stamp>86400?'gold':'')+'">'+(!usd&&!manual&&rate?timeStr(stamp):'—')+'</td></tr>'
+  }).join('');
+  let compare='';
+  for(const [name,next,action] of [['异常报价',g.pending,'priceAccept'],['上一版',g.previous,'priceRevert']]){
+    if(!next)continue;
+    const list=[];
+    for(const tierName of new Set([...Object.keys(g.catalog.tables),...Object.keys(next.tables)])){
+      const before=g.catalog.tables[tierName]||{},after=next.tables[tierName]||{};
+      for(const m of new Set([...Object.keys(before),...Object.keys(after)])){
+        if(String(before[m])!==String(after[m]))list.push('<tr><td class="left">'+esc(tierName+' · '+m)+'</td><td>'+esc(before[m]?.join(' / ')||'缺失')+'</td><td>'+esc(after[m]?.join(' / ')||'缺失')+'</td></tr>')
+      }
+    }
+    compare+='<details data-tree="'+action+'"><summary>'+name+' · '+list.length+' 项差异</summary><div class="scroll" style="max-height:230px"><table><thead><tr><th>模型</th><th>当前</th><th>目标</th></tr></thead><tbody>'+list.join('')+'</tbody></table></div>'+manageButton(action,action==='priceAccept'?'预览影响并采用':'预览影响并恢复')+'</details>';
+  }
+  return '<div class="box col"><h3>报价核对 · USD</h3>'+(g.quarantine?'<div class="banner warn">'+esc(g.quarantine)+' · 当前价未替换</div>':'')+compare+'<details data-tree="fx"><summary>查看六币种的来源与时间</summary><table><tbody>'+body+'</tbody></table></details></div>';
+}
+
+function inScope(r,start,end){
+  if(filterKeys.some(k=>dims[k]!==dimension(r,k)&&!(k==='dev'&&r.peers?.includes(dims[k]))))return false;
+  if(drill&&(!localRow(r)||r.pool!==drill.pool||r.r!=='usage'||r.t<=drill.lo||r.t>drill.hi))return false;
+  if(r.t<start||r.t>=end||(model&&r.m!==model)||(sourceFilter&&r.src!==sourceFilter))return false;
+  if(loadingCycle()&&(!localRow(r)||!r.pool||r.pool!==activePool()?.poolKey))return false;
+  if(sessionFilter&&(r.sid!==sessionFilter||(sessionScope&&sessionKey(r)!==sessionScope))||projectFilter&&r.proj!==projectFilter||projKey&&projectId(r)!==projKey)return false;
+  if(turnFilter&&turnId(r)!==turnFilter)return false;
+  if(keyword&&![r.sid,r.proj,r.tid,r.pk,r.rid,r.rm,displayThread(r),labelProject(r)].some(x=>x&&x.toLowerCase().includes(keyword.toLowerCase())))return false;
+  if(focusSlice){const [lo,hi]=focusSlice.split(',').map(Number);if(r.t<lo||r.t>=hi)return false}
+  return true;
+}
+function priorRows(start,end){
+  let lo=start-(end-start),hi=start;
+  if(loadingCycle()){
+    if(period%2)return [];
+    const prev=quotaPeriodRange(period+1);if(!prev)return [];
+    [lo,hi]=prev;
+    if(compareElapsed)hi=Math.min(hi,lo+Math.max(0,data.now-start));
+  }
+  return rows.filter(r=>inScope(r,lo,hi));
+}
+const opt=(v,label,value)=>'<option value="'+esc(v)+'" '+(v===value?'selected':'')+'>'+esc(label)+'</option>';
+function filteredTitle(){
+  if(!sessionFilter)return '';
+  const match=rows.find(r=>r.sid===sessionFilter&&(!sessionScope||sessionScope===sessionKey(r)));
+  return match&&displayThread(match)||sessionFilter;
+}
+function filters(start,end){
+  const pools=Object.values(data.quota?.pools||{});
+  let html='<div class="wrap scope"><input id="findRows" type="text" placeholder="项目、会话、轮次或请求 ID" aria-label="搜索统计记录，按回车应用" value="'+esc(keyword)+'"><button class="border" data-cmd="search">查找</button>'+
+    '<select id="projectPick" aria-label="项目">'+opt('','全部项目',projKey)+[...projectNames].map(([k,n])=>opt(k,n,projKey)).join('')+'</select>'+
+    '<select id="cyclePick" aria-label="额度周期">'+opt(-1,'按日期',loadingCycle()?period:-1)+['本轮 5h','上轮 5h','本轮周限额','上轮周限额'].map((n,i)=>opt(i+6,n,period)).join('')+'</select>';
+  if(loadingCycle()){
+    html+='<select id="poolSelect" aria-label="额度池">'+pools.map(p=>opt(p.poolKey,displayPool(p)+' · '+displayAccount(p),activePool()?.poolKey)).join('')+'</select>';
+    if(period%2===0)html+='<select id="comparison">'+opt('same','对比上轮同期',compareElapsed?'same':'full')+opt('full','对比上轮全程',compareElapsed?'same':'full')+'</select>';
+  }
+  if(sessionFilter||turnFilter||focusSlice||projectFilter)html+='<span class="tag">'+esc([filteredTitle(),projectFilter,turnFilter.split('|').at(-1),focusSlice?'选定时段':''].filter(Boolean).join(' · '))+'</span>';
+  html+=moreFilters()+'<button class="border" data-cmd="resetFilters">重置筛选</button></div>';
+  if(loadingCycle()){
+    const poolKey=activePool()?.poolKey;
+    let unknown=0,other=0,pending=0;
+    for(const r of rows){
+      if(r.r!=='usage'||!localRow(r)||r.t<start)continue;
+      if(r.t>=end){if(period%2===0&&r.pool===poolKey)pending++;continue}
+      if(!r.pool)unknown++;
+      else if(r.pool!==poolKey)other++;
+    }
+    html+='<div class="info">'+(quotaPeriodRange()?shortTime(start)+' – '+shortTime(end)+' · 仅所选池，另有 '+unknown+' 条本机用量未归属 · 其他池 '+other+' 条'+(pending?' · 重置后待确认 '+pending+' 条':'')+(period%2===0&&!quotaPeriodRange(period+1)?' · 无上轮记录，省略环比':'')+(period%2===0&&data.now>=end?' · 周期已结束，等待新快照':''):'缺少该周期的重置记录，无法确定统计范围')+'</div>';
+  }
+  return html;
+}
+function route(r){
+  if(!r.rm||!r.m||r.m==='未知模型')return '未知';
+  if(r.evidence==='nearby')return '弱关联';if(!['direct','id'].includes(r.evidence))return '未知';
+  const normalize=s=>s.trim().toLowerCase().replace(/[_ ]+/g,'-');
+  const a=normalize(r.m),b=normalize(r.rm);
+  if(a===b)return '匹配';
+  // Identity rules never read custom billing aliases.
+  const aliases={'chatgpt-4o-latest':'gpt-4o','gpt-4o-latest':'gpt-4o'};
+  if((aliases[a]||a)===(aliases[b]||b))return '已知别名';
+  const base=s=>s.replace(/-(?:\d{4}-\d{2}-\d{2}|preview|latest|v\d+|low|medium|high|xhigh|routed)$/,'');
+  if(base(a)===base(b))return '同族变体';
+  return '疑似跨模型';
+}
+function rollup(a){
+  const groups=new Map();
+  for(const r of a){
+    const id=turnId(r);if(!id)continue;
+    if(!groups.has(id))groups.set(id,{id,r,t:traceIndex.get(id),rows:[],last:r.t});
+    const g=groups.get(id);g.rows.push(r);g.last=Math.max(g.last,r.t);
+  }
+  for(const g of groups.values()){
+    g.q=summary(g.rows);
+    g.full=g.q.n===(stepCount.get(g.id)||0);
+    g.elapsed=g.full&&g.t?.start&&g.t.end>g.t.start?g.t.end-g.t.start:null;
+    g.tt=g.full?g.t?.ttft??g.rows.find(x=>x.tt!=null)?.tt:null;
+    g.tools=g.full&&g.t?g.t.tools:g.q.tools;
+    g.status=!g.full?'部分记录':g.t?.state==='running'&&data.now-g.t.last<900?'进行中':({done:'完成',error:'失败',stop:'中断'})[g.t?.state]||'未知';
+  }
+  return [...groups.values()].sort((x,y)=>y.last-x.last);
+}
+function counts(a){
+  const used=a.filter(r=>r.r==='usage'),ids=new Set(),requests=new Set();let unknown=0;
+  for(const r of used){const id=turnId(r);if(id)ids.add(id);else unknown++;if(r.rid)requests.add(reqKey(r))}
+  const full=ids.size?rollup(used).filter(g=>g.status==='完成'&&g.q.n&&g.q.k===g.q.n):[];
+  const fee=full.length?money(full.reduce((s,g)=>s+g.q.f,0)/full.length,4):'—';
+  return '<div class="row wrap box compact"><div class="wrap"><b>'+num(ids.size)+' 轮</b><span class="muted">·</span>'+num(used.length)+' 条用量记录<span class="muted">·</span>'+num(requests.size)+' 个可识别请求 ID'+' · '+num(unknown)+' 条无轮次 · 完整已计价轮均 '+fee+'（'+num(full.length)+' 轮）'+'</div><button class="border" data-key="tab" data-i="5">任务与上下文 ↗</button></div>';
+}
+const taskState=g=>'<span class="tag '+(g.status==='进行中'?'ok':g.status==='失败'?'err':'')+'">'+g.status+'</span>';
+const wholeSpeed=g=>g.elapsed&&g.q.o>0?(g.q.o/g.elapsed).toFixed(1)+' t/s':'—';
+function turnTable(groups){
+  const body=groups.slice(0,20).map(g=>'<tr data-turn="'+esc(g.id)+'"><td class="left">'+shortTime(g.last)+'</td><td class="left">'+esc(g.r.tid)+(g.r.psid?' ↳':'')+' '+taskState(g)+'</td><td>'+num(g.q.n)+'</td><td>'+fmt(g.q.o)+'</td><td>'+g.tools+'</td><td>'+(g.tt==null?'—':g.tt.toFixed(2)+'s')+'</td><td>'+fmtDur(g.elapsed)+'</td><td>'+wholeSpeed(g)+'</td><td>'+(g.q.k?cost(g.q.f):'—')+'</td></tr>').join('');
+  return '<div class="box table"><div class="row wrap pad"><h2>近期 20 轮</h2><small>整轮均速含推理、工具和等待 · 起止不全或筛选不完整时留空</small></div><div class="scroll"><table><thead><tr><th class="left">时间</th><th class="left">轮次</th><th>用量记录</th><th>输出</th><th>工具</th><th>首字</th><th>总耗时</th><th>整轮均速</th><th>费用</th></tr></thead><tbody>'+(body||'<tr><td colspan="9" class="empty">暂无可识别的轮次</td></tr>')+'</tbody></table></div></div>';
+}
+function taskForest(groups){
+  const bySession=new Map();
+  for(const g of groups){if(!bySession.has(g.r.sid))bySession.set(g.r.sid,[]);bySession.get(g.r.sid).push(g);g.children=[];g.parent=null}
+  for(const g of groups){
+    if(!g.r.psid)continue;
+    const parents=(bySession.get(g.r.psid)||[]).filter(p=>p.r.dev===g.r.dev&&p.r.prod===g.r.prod);
+    const when=g.t?.start||g.last,root=g.r.root||g.t?.root;
+    const possible=parents.filter(p=>root?p.r.tid===root:p.t?.start<=when&&when<=(p.t?.end||(p.status==='进行中'?data.now:p.last)));
+    if(possible.length!==1)continue;
+    const parent=possible[0];let node=parent;
+    while(node&&node!==g)node=node.parent;
+    if(!node){g.parent=parent;parent.children.push(g)}
+  }
+  function total(g){g.total=g.q.f;g.related=0;for(const c of g.children){total(c);g.total+=c.total;g.related+=c.related+1}}
+  const roots=groups.filter(g=>!g.parent);roots.forEach(total);
+  return roots;
+}
+function taskCard(g,depth=0){
+  const r=g.r,t=g.t,q=g.q;
+  const title=esc(displayThread(r)||labelProject(r))+' <small>· '+esc(r.tid)+' · '+shortTime(g.last)+'</small>';
+  const amount=q.k?cost(q.f)+(q.k<q.n?'*':''):'—';
+  const head='<div class="row wrap"><div class="wrap">'+taskState(g)+'<b>'+title+'</b></div><button class="border" data-turn="'+esc(g.id)+'">查看 '+q.n+' 条用量 ↗</button></div>';
+  return '<div class="taskRow">'+head+'<div class="wrap subtle"><b>'+esc(r.m)+'</b>'+fmt(q.t)+' Token · '+g.tools+' 次工具 · '+fmtDur(g.elapsed)+' · '+wholeSpeed(g)+' · 自身 '+amount+(r.psid&&!g.parent?' · 父轮次未确认或已筛除':'')+'</div>'+
+  (g.children.length?'<details data-tree="'+esc(g.id)+'"><summary>'+g.related+' 个关联子轮次 · 合计已定价费用 '+cost(g.total)+'</summary>'+g.children.map(c=>taskCard(c,depth+1)).join('')+'</details>':'')+'</div>';
+}
+function contextCard(a){
+  const latest=new Map();
+  for(const r of a)if(r.r==='usage'&&r.sid&&!latest.has(r.sid))latest.set(r.sid,r);
+  if(!latest.size)return '<div class="box empty">当前筛选范围内暂无上下文数据</div>';
+  const sid=latest.has(contextSession)?contextSession:latest.keys().next().value;
+  const options=[...latest].map(([k,r])=>opt(k,(displayThread(r)||labelProject(r))+' · '+(displayThread(r)?r.src:k),sid)).join('');
+  const steps=a.filter(r=>r.sid===sid&&r.r==='usage'),r=steps[0];
+  const groups=rollup(steps).slice(0,48).reverse();
+  const bars=groups.map(g=>{
+    const x=g.rows.find(v=>v.r==='usage'),cmp=g.rows.some(v=>v.cmp);
+    const h=x.cw?Math.min(100,100*x.i/x.cw):0;
+    return '<button class="ctxBar" data-turn="'+esc(g.id)+'" data-tip="'+esc(shortTime(x.t)+' · '+x.tid+' · '+fmt(x.i)+' / '+(x.cw?fmt(x.cw):'未知')+' · 缓存 '+pct(x.c/x.i)+(cmp?' · 含压缩事件':''))+'"><i style="height:'+Math.max(2,h)+'%;background:var(--'+(cmp?'amber':x.cw?'blue':'dim')+')"></i></button>';
+  }).join('');
+  return '<div class="box col"><div class="row wrap"><h2>会话上下文</h2><select id="ctxSession">'+options+'</select></div><div class="wrap"><b>'+fmt(r.i)+' / '+(r.cw?fmt(r.cw):'未知')+'</b> · 估计余量 '+(r.cw?fmt(Math.max(0,r.cw-r.i)):'—')+' · 缓存读取 '+fmt(r.c)+' · 其余输入 '+fmt(r.i-r.c)+' · 命中 '+pct(r.c/r.i)+'</div><div class="ctxBars">'+(bars||'缺少轮次信息')+'</div><div class="info">最近 '+groups.length+' 轮的末次输入占窗口比例 · 金色表示有压缩标记 · 点击查看该轮明细。日志未提供的上下文类别不作分摊。</div></div>';
+}
+function renderTasks(a){
+  const groups=rollup(a),roots=taskForest(groups),n=Math.max(1,Math.ceil(roots.length/15));
+  taskPage=Math.min(Math.max(0,taskPage),n-1);
+  const active=(data.turns||[]).filter(t=>t.state==='running'&&data.now-t.last<900);
+  return '<div class="box row wrap"><div><h2>本机实时任务 · '+active.length+' 个进行中</h2><small>全机状态独立于下方筛选 · 15 分钟未更新时改为未知</small></div><button class="primary" data-cmd="monitor">打开悬浮窗 ↗</button></div>'+
+    contextCard(a)+'<div class="box"><div class="row wrap"><h2>任务树 · '+num(groups.length)+' 轮</h2><div class="wrap"><button class="border" data-taskpage="-1" '+(!taskPage?'disabled':'')+'>上一页</button>'+ (taskPage+1)+' / '+n+'<button class="border" data-taskpage="1" '+(taskPage+1>=n?'disabled':'')+'>下一页</button></div></div><p class="info">按父会话与根轮次或唯一时间重叠关联。父子费用分列，总账逐笔计算一次。</p>'+
+    (roots.slice(taskPage*15,taskPage*15+15).map(g=>taskCard(g)).join('')||'<div class="empty">未识别到对应轮次，请查看请求明细</div>')+'</div>';
+}
+// Planning only uses contemporaneous samples from one reset cycle.
+function cycleHistory(pool,w){
+  return (data.quota?.history||[]).filter(p=>p.poolKey===pool.poolKey&&p.kindKey===w.kindKey&&p.resetsAt===w.resetsAt&&p.t<w.resetsAt&&p.t>=w.resetsAt-w.windowMinutes*60&&p.t<=data.now);
+}
+function workEstimate(points,usage,w){
+  if(!w.resetsAt||data.now>=w.resetsAt||data.now-w.sampledAt>(w.kindKey==='5h'?900:3600)||!w.remainingPercent)return null;
+  const ordered=usage.filter(r=>r.r==='usage').sort((a,b)=>a.t-b.t);
+  const latest=ordered.at(-1);if(!latest)return null;
+  const completed=new Map();
+  for(const r of ordered){
+    const key=turnId(r),trace=traceIndex.get(key);
+    if(trace?.state==='done'&&trace.end)completed.set(key,trace);
+  }
+  let anchor=points[0],ratios=[],tasks=[],cursor=0,covered=0;
+  for(const p of points.slice(1)){
+    const diff=p.usedPercent-anchor.usedPercent;
+    if(diff<0){ratios=[];tasks=[];covered=0;anchor=p;continue}
+    if(diff<1)continue;
+    const segment=[];
+    while(cursor<ordered.length&&ordered[cursor].t<=p.t){
+      const r=ordered[cursor++];if(r.t>anchor.t)segment.push(r);
+    }
+    const valid=p.t-anchor.t<=(w.kindKey==='5h'?1800:21600)&&segment.length&&
+      segment.every(r=>r.m===latest.m&&r.s===latest.s&&r.sid===segment[0].sid&&r.sid);
+    if(valid){
+      ratios.push(summary(segment).t/diff);
+      const ends=[...completed.values()].filter(t=>t.sid===segment[0].sid&&t.end>anchor.t&&t.end<=p.t);
+      tasks.push(ends.length/diff);
+      covered+=diff;
+    }
+    anchor=p;
+  }
+  if(ratios.length<4||covered<5)return null;
+  // Walk-forward validation on held-out segments. Reject persistently unstable estimates.
+  const errors=[];
+  for(let i=3;i<ratios.length;i++){
+    const prior=ratios.slice(0,i).sort((a,b)=>a-b),value=ratios[i];
+    if(value>0)errors.push(Math.abs(prior[Math.floor(i/2)]/value-1));
+  }
+  if(!errors.length)return null;
+  const error=errors.sort((a,b)=>a-b)[Math.floor(errors.length/2)];
+  if(error>0.65)return null;
+  const interval=(values,format)=>{
+    const sorted=values.slice().sort((a,b)=>a-b);
+    return [0.2,0.8].map(f=>format(Math.round(w.remainingPercent*sorted[Math.floor((sorted.length-1)*f)]))).join(' – ');
+  };
+  return {tokens:interval(ratios,fmt),tasks:tasks.filter(x=>x>0).length>=4?interval(tasks,num):null,model:latest.m,tier:latest.s,n:ratios.length,error,
+    confidence:ratios.length>=10&&error<=0.3?'中等':'较低'};
+}
+function planner(pool,w,usage){
+  if(!w?.resetsAt||!w.windowMinutes)return '';
+  const pts=cycleHistory(pool,w),age=Math.max(0,data.now-w.sampledAt),expired=data.now>=w.resetsAt;
+  const stale=expired||age>(w.kindKey==='5h'?900:3600);
+  function burn(minutes){
+    if(stale)return '—';
+    const from=data.now-minutes*60;
+    const before=pts.filter(p=>p.t<=from+minutes*6).at(-1);
+    if(!before||before.t<from-minutes*6||w.sampledAt-before.t<minutes*42||before.usedPercent>w.usedPercent)return '—';
+    return (w.usedPercent-before.usedPercent).toFixed(1)+' 个百分点';
+  }
+  const eta=!stale&&data.etaByKey?.[pool.poolKey+'|'+w.kindKey];
+  const risk=expired?'等待重置确认':stale?'采样已过期':w.remainingPercent===0?'已触顶':eta?'预计早于重置 '+fmtDur(w.resetsAt-eta):'暂无可靠预测';
+  const daily=w.kindKey==='7d'&&!stale?'<span class="tag">按剩余时间均分 · 未来 24h 参考 '+pctRaw(w.remainingPercent/Math.max(1,(w.resetsAt-data.now)/86400))+'</span>':'';
+  const estimate=workEnabled?workEstimate(pts,usage,w):null;
+  const text=estimate?'按 '+esc(estimate.model)+' · '+esc(estimate.tier)+' 估算，剩余约 <b>'+estimate.tokens+' Token</b>'+(estimate.tasks?' · 约 '+estimate.tasks+' 个完成轮次':'')+' · '+estimate.n+' 个样本区间 · 逐段回测中位相对误差 '+pct(estimate.error)+' · 可信度'+estimate.confidence:'数据不足或波动过大。需要同池、同档位、单会话的多段有效扣额。';
+  return '<div class="box col"><div class="row wrap"><h2>消耗节奏 · '+esc(w.label)+'</h2><small>距上次采样 <span data-age="'+w.sampledAt+'">'+(age<1?'刚刚':fmtDur(age))+'</span></small></div><div class="wrap"><span class="tag">近 15 分钟 '+burn(15)+'</span><span class="tag">近 60 分钟 '+burn(60)+'</span><span class="tag '+(eta||stale?'warn':'')+'">'+risk+'</span>'+daily+'</div><div class="wrap"><button class="border" data-cmd="work">'+(workEnabled?'收起':'估算')+'剩余工作量</button><small>实验性 · 根据本机活动估算，无法得知官方扣额公式</small></div>'+(workEnabled?'<div class="info">'+text+'</div>':'')+'</div>';
+}
+function traceCard(pool,w){
+  if(!w?.resetsAt)return '';
+  const pts=cycleHistory(pool,w);
+  const chosen=traceRange.map(t=>pts.find(p=>p.t===t)).filter(Boolean).sort((a,b)=>a.t-b.t);
+  const title='<div class="row wrap"><h3>消耗追溯</h3><button class="border" data-cmd="clearTrace">清除选点</button></div>';
+  if(chosen.length<2)return title+'<div class="info">'+(chosen.length?'已选 '+shortTime(chosen[0].t)+'，再点一个采样点':'在折线上选择两个时间，查看期间的项目、模型与任务。')+'</div>';
+  const [a,b]=chosen;
+  const all=rows.filter(r=>r.r==='usage'&&localRow(r)&&(!model||r.m===model)&&r.t>a.t&&r.t<=b.t);
+  const scoped=all.filter(r=>r.pool===pool.poolKey);
+  const q=summary(scoped),unknown=all.filter(r=>!r.pool).length;
+  const groups=new Map();
+  for(const r of scoped){
+    const key=JSON.stringify([projectId(r),r.sid,r.tid,r.m,r.s]);
+    if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);
+  }
+  const list=[...groups.values()].map(arr=>({r:arr[0],...summary(arr)})).sort((x,y)=>y.t-x.t);
+  return title+'<div class="wrap">'+shortTime(a.t)+' → '+shortTime(b.t)+'<span class="tag">已用变化 '+(b.usedPercent-a.usedPercent).toFixed(1)+' 个百分点</span> '+fmt(q.t)+' Token · '+(q.k?cost(q.f):'—')+' · 缓存 '+pct(q.c/q.i)+'</div><div class="scroll"><table><thead><tr><th class="left">项目 · 会话 / 轮次</th><th>模型 / 档位</th><th>Token</th><th>命中率</th><th>费用</th></tr></thead><tbody>'+
+    list.map(x=>'<tr><td class="left">'+esc((displayThread(x.r)||labelProject(x.r))+' · '+x.r.sid+' / '+(x.r.tid||'未知'))+(x.r.psid?' ↳ 子任务':'')+'</td><td>'+esc(x.r.m+' / '+x.r.s)+'</td><td>'+fmt(x.t)+'</td><td>'+pct(x.c/x.i)+'</td><td>'+(x.k?cost(x.f):'—')+'</td></tr>').join('')+'</tbody></table></div><div class="info"><button class="border" data-cmd="traceRows">查看全部 '+num(scoped.length)+' 条明细 ↗</button> · 记录覆盖 '+pct(q.n/(q.n+unknown))+' · 未归属 '+num(unknown)+' 条 · 遵循所选本机模型，区间左开右闭。仅展示同期活动，无法分摊官方扣额或识别其他设备上的消耗。</div>';
+}
+function budgetProjects(){
+  const limits=data.budgetConfig?.projectLimits||{},spend=new Map(),options=new Map();
+  const d=dateOf(data.now),start=new Date(d.getFullYear(),d.getMonth(),1).getTime()/1000;
+  for(const r of rows)if(r.pk){
+    options.set(r.pk,labelProject(r));
+    if(r.r==='usage'&&r.t>=start&&r.t<=data.now)spend.set(r.pk,(spend.get(r.pk)||0)+(r.fee||0));
+  }
+  for(const pk of Object.keys(limits))if(!options.has(pk))options.set(pk,pk);
+  const first=options.keys().next().value;
+  return '<div class="box col"><div class="row wrap"><h2>项目月预算 · USD</h2><small>按本机自然月和已定价记录统计 · 0 表示移除</small></div>'+
+    (options.size?'<div class="wrap"><select id="projectLimit">'+[...options].map(([pk,name])=>opt(pk,name,first)).join('')+'</select><input id="limitUsd" type="number" min="0" step="0.1" value="'+(limits[first]||0)+'"><button class="primary" data-cmd="limit">保存项目预算</button></div>':'<small>暂无可识别项目</small>')+
+    '<div class="wrap">'+Object.entries(limits).map(([key,limit])=>'<span class="tag '+((spend.get(key)||0)>=limit?'err':'')+'">'+esc(options.get(key))+' · '+usdMoney(spend.get(key)||0)+' / '+usdMoney(limit)+'</span>').join('')+'</div></div>';
+}
+let missingPrices=[];
+function pricingChanges(){
+  const unpriced=new Map();
+  for(const r of rows)if(r.r==='usage'&&r.fee==null){
+    const key=JSON.stringify([r.m,r.s]);
+    if(!unpriced.has(key))unpriced.set(key,[]);unpriced.get(key).push(r);
+  }
+  missingPrices=[...unpriced.values()];
+  const shortPrice=p=>!p?'无报价':p.map(x=>x>=0?String(+x.toFixed(6)):'—').join(' / ');
+  const changes=(data.priceChanges||[]).map(c=>'<tr><td class="left">'+shortTime(c.at)+'</td><td class="left">'+esc(c.model+' · '+c.tier)+'</td><td>'+shortPrice(c.before)+'</td><td>'+shortPrice(c.after)+'</td></tr>').join('');
+  return '<div class="box col"><div class="row wrap"><h2>待补价 · '+missingPrices.length+' 组</h2><small>全机用量 · 仅影响当前计价和无历史快照时的回退</small></div><div class="wrap">'+(missingPrices.map((arr,i)=>{
+    const r=arr[0],cat=data.market.catalog;
+    const reason=!cat.tables?.[r.s]?'缺少档位':cat.tables[r.s]?.[r.m]?'检查历史价或缓存费率':'检查模型、别名或历史价';
+    return '<button class="border" data-missing="'+i+'">'+esc(r.m+' · '+r.s)+' · '+fmt(summary(arr).t)+' Token · '+reason+' ↗</button>';
+  }).join('')||'<span class="tag ok">全部已定价</span>')+'</div><details><summary>报价变动记录 · '+(data.priceChanges||[]).length+' 项</summary><p class="info">从 2.2.0 开始保留最近 250 条。按每百万 Token 的美元单价列出输入、输出、读取和可用写入费率，长上下文组紧随短价。</p><div class="scroll"><table><thead><tr><th class="left">时间</th><th class="left">模型</th><th>调整前</th><th>调整后</th></tr></thead><tbody>'+changes+'</tbody></table></div></details></div>';
+}
+function pricePreview(){
+  const m=$('cpModel').value.trim(),tier=$('cpTier').value,fields=['cpIn','cpRd','cpOut'].map($);
+  if(!m||fields.some(f=>f.value===''||!Number.isFinite(+f.value)||+f.value<0))return null;
+  const [input,cached,output]=fields.map(f=>+f.value);
+  let n=0,prior=0,next=0,missing=0;
+  for(const r of rows){
+    if(r.r!=='usage'||r.s!==tier||r.m!==m||data.pricingMode==='saved'&&!r.sfb)continue;
+    prior+=r.fee||0;if(r.fee==null)missing++;
+    next+=((r.i-r.c-r.w)*input+r.c*cached+r.w*1.25*input+r.o*output)/1e6;n++;
+  }
+  return {m,tier,input,cached,output,n,prior,next,missing};
+}
+function updatePreview(){
+  const p=pricePreview(),box=$('preview');
+  box.textContent=p?'直接匹配 '+p.n+' 条（含未定价 '+p.missing+' 条） · 已计价 '+usdMoney(p.prior,5)+' → '+usdMoney(p.next,5)+' · 写入按输入的 1.25 倍，覆盖全部上下文长度':'填写模型与三项单价后预览影响（USD）。已保存快照保持原值。';
+}
+
+function getSpan(){
+  if(drill)return [drill.lo,drill.hi+0.001];
+  if(loadingCycle())return quotaPeriodRange()||[0,1];
+  const d=new Date(), t=midDay(d), end=t+86400;
+  if(period===5){
+    const s=customStart?new Date(customStart+'T00:00:00').getTime()/1000:(t-6*86400);
+    const e=customEnd?(new Date(customEnd+'T00:00:00').getTime()/1000+86400):end;
+    return [Math.min(s,e-60),Math.max(e,s+60)];
+  }
+  const starts=[t, t-6*86400, new Date(d.getFullYear(),d.getMonth(),1).getTime()/1000, t-29*86400, Math.min(t,midDay(dateOf(rows.at(-1)?.t||t)))];
+  return [starts[period]||t-29*86400, end];
+}
+function buckets(a,start,end,n){
+  const groups=Array.from({length:n},()=>[]);
+  const spanLen=Math.max(1,end-start);
+  for(const r of a){
+    const i=Math.floor((r.t-start)*n/spanLen);
+    if(groups[i])groups[i].push(r);
+  }
+  return groups.map(summary);
+}
+function spark(points,k){
+  const max=Math.max(...points,1e-10);
+  const p=points.map((v,i)=>[(320*i/Math.max(1,points.length-1)).toFixed(1),(31-28*v/max).toFixed(1)].join(',')).join(' ');
+  return '<svg class="spark" viewBox="0 0 320 34" preserveAspectRatio="none"><defs><linearGradient id="g'+k+'" x2="0" y2="1"><stop stop-color="#327cf9" stop-opacity=".28"/><stop offset="1" stop-color="#327cf9" stop-opacity=".02"/></linearGradient></defs><polygon points="0,34 '+p+' 320,34" fill="url(#g'+k+')"/><polyline points="'+p+'" stroke="#4186ff" fill="none" stroke-width="2" stroke-linejoin="round"/></svg>';
+}
+function card(i,title,big,sub,points){
+  return '<div class="box metric"><div class="label">'+esc(title)+'</div><div class="badge"><svg width="18" height="18" viewBox="0 0 24 24"><path d="'+icons[i]+'" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="big">'+big+'</div><div class="sub">'+sub+'</div>'+spark(points,i)+'</div>';
+}
+
+// Crisp 1:1 SVG Progress Ring (NEVER stretches into an oval!)
+function svgGauge(percent, strokeColor, bigText, smallText){
+  const r=41, circ=2*Math.PI*r;
+  const clamped=Math.max(0,Math.min(100,percent||0));
+  const dash=circ*clamped/100;
+  const arc=clamped>0.01
+    ?'<circle cx="50" cy="50" r="'+r+'" fill="none" stroke="'+strokeColor+'" stroke-width="8.5" stroke-linecap="round" stroke-dasharray="'+dash.toFixed(2)+' '+circ.toFixed(2)+'" transform="rotate(-90 50 50)"/>'
+    :'';
+  return '<div class="svgRing"><svg width="100" height="100" viewBox="0 0 100 100" aria-hidden="true">'+
+    '<circle cx="50" cy="50" r="'+r+'" fill="none" stroke="var(--dim)" stroke-width="8.5"/>'+arc+
+    '</svg><div class="center"><strong>'+esc(bigText)+'</strong><small>'+esc(smallText)+'</small></div></div>';
+}
+
+// Crisp 1:1 SVG Donut Chart for Overview distributions
+function svgDonut(parts, k, total, bigLabel, subLabel){
+  const r=46, circ=2*Math.PI*r;
+  let offset=0, segs='';
+  parts.forEach((p,i)=>{
+    const fr=total>0?p[k]/total:0;
+    if(fr<=0.0005)return;
+    const len=circ*fr;
+    const c=colors[i%colors.length];
+    segs+='<circle cx="62" cy="62" r="'+r+'" fill="none" stroke="'+c+'" stroke-width="12" stroke-dasharray="'+Math.max(0.5,len-0.8).toFixed(2)+' '+circ.toFixed(2)+'" stroke-dashoffset="'+(-offset).toFixed(2)+'" transform="rotate(-90 62 62)"/>';
+    offset+=len;
+  });
+  return '<div class="donutBox"><svg width="124" height="124" viewBox="0 0 124 124" aria-hidden="true">'+
+    '<circle cx="62" cy="62" r="'+r+'" fill="none" stroke="var(--dim)" stroke-width="12"/>'+segs+
+    '</svg><div class="center"><strong>'+esc(bigLabel)+'</strong><small>'+esc(subLabel)+'</small></div></div>';
+}
+
+// ==================== TAB 0: OVERVIEW ====================
+function renderOverview(a,start,end){
+  const q=summary(a);
+  const prevLen=end-start;
+  const prevRows=priorRows(start,end);
+  const pq=summary(prevRows);
+  const deltaBadge=(cur,pre)=>{
+    if(!pre)return '<span class="muted">环比 —</span>';
+    const d=(cur-pre)/pre*100;
+    return '<span class="'+(d>0?'gold':'green')+'">环比 '+(d>=0?'+':'')+d.toFixed(1)+'%</span>';
+  };
+  const series=buckets(a,start,end,Math.max(20,Math.min(56,Math.round(prevLen/43200)||24)));
+  const cards=
+    card(0,'用量记录',num(q.n),dot('计量 '+num(q.n),'green')+' · '+(q.err||q.rl?dot('失败/限额 '+(q.err+q.rl),'red'):'<span class="muted">无错误记录</span>')+'<br>中断 '+q.stop+' · '+deltaBadge(q.n,pq.n),series.map(x=>x.n))+
+    card(1,'累计 Token',fmt(q.t),fmt(q.i)+' 输入 / '+fmt(q.o)+' 输出<br>缓存命中 <b class="green">'+pct(q.c/q.i)+'</b> · '+deltaBadge(q.t,pq.t),series.map(x=>x.t))+
+    card(2,data.pricingMode==='saved'?'历史保存估价':'API 等价费用',q.k?money(q.f)+(q.k<q.n?'*':''):'—','每条已计价用量 '+(q.k?money(q.f/q.k,4):'—')+' · '+deltaBadge(q.f,pq.f)+'<br>已定价 '+num(q.k)+' / '+num(q.n)+' 条',series.map(x=>x.f));
+
+  const b=data.budget||{};
+  const cacheSave=Math.max(0,q.uf-q.f);
+  let budgetHtml='';
+  if((b.dailyBudgetUsd>0||b.monthlyBudgetUsd>0)||cacheSave>0){
+    budgetHtml='<div class="box"><div class="row wrap"><div><h3>API 等价预算与缓存节省估算</h3><small>全机预算按美元计算 · 缓存价差使用所选范围</small></div><div class="actions wrap">';
+    if(b.dailyBudgetUsd>0){
+      const p=Math.min(100,b.dailySpentUsd/b.dailyBudgetUsd*100);
+      budgetHtml+='<span class="tag '+(p>=90?'err':p>=75?'warn':'ok')+'">今日 '+usdMoney(b.dailySpentUsd)+' / '+usdMoney(b.dailyBudgetUsd)+'（预计全天 '+usdMoney(b.dailyProjectedUsd)+'）</span>';
+    }
+    if(b.monthlyBudgetUsd>0){
+      const p=Math.min(100,b.monthlySpentUsd/b.monthlyBudgetUsd*100);
+      budgetHtml+='<span class="tag '+(p>=90?'err':p>=75?'warn':'ok')+'">本月 '+usdMoney(b.monthlySpentUsd)+' / '+usdMoney(b.monthlyBudgetUsd)+'（预计全月 '+usdMoney(b.monthlyProjectedUsd)+'）</span>';
+    }
+    if(cacheSave>0){
+      budgetHtml+='<span class="tag">区间内缓存推算价差 '+money(cacheSave)+'（非实际扣款节省）</span>';
+    }
+    budgetHtml+='</div></div></div>';
+  }
+
+  let hourlyHtml='';
+  if(prevLen<=86400*1.5&&!loadingCycle()){
+    const hrs=buckets(a,start,end,24);
+    const maxT=Math.max(...hrs.map(x=>x.t),1);
+    hourlyHtml='<div class="box"><div class="row"><h2>单日小时分布</h2><small>按本机时区 00:00 – 23:59</small></div><div class="hbars">'+hrs.map((x,i)=>{
+      const h=Math.max(3,Math.round(74*x.t/maxT));
+      const t0=start+i*3600, t1=t0+3600;
+      return '<div class="hbar" style="height:'+h+'px" data-slice="'+t0+','+t1+'" data-tip="'+esc(pad(i)+':00–'+pad(i+1)+':00\n'+num(x.t)+' tokens · '+num(x.n)+' 次 · '+(x.k?money(x.f,4):'—'))+'"></div>';
+    }).join('')+'</div><div class="axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:59</span></div></div>';
+  }
+
+  const daysCount=Math.max(1,Math.round(prevLen/86400));
+  const colsN=daysCount===1?24:daysCount<=7?daysCount*6:daysCount<=31?daysCount*2:Math.min(70,daysCount);
+  const bins=buckets(a,start,end,colsN*6), hk=['t','n','f'][heat];
+  const hColors=['var(--dim)','#223961','#285093','#3066c0','#397def','#69a3ff'];
+  const hMax=Math.max(...bins.map(x=>x[hk]),1e-8);
+  const cells=bins.map((x,i)=>{
+    const t0=start+prevLen*i/bins.length, t1=start+prevLen*(i+1)/bins.length;
+    const c=x[hk]===0?0:1+Math.floor(Math.pow(x[hk]/hMax,.4)*4);
+    const tip=shortTime(t0)+' – '+shortTime(t1)+'\n'+num(x.t)+' tokens · '+num(x.n)+' 次 · '+(x.k?money(x.f,4):'—');
+    return '<div class="cell" style="background:'+hColors[c]+'" data-slice="'+t0+','+t1+'" data-tip="'+esc(tip)+'"></div>';
+  }).join('');
+  const heatHtml='<div class="box"><div class="row"><div class="titleline"><h2>用量热力图</h2><small>点击格子筛选该时段明细</small></div>'+tabs('heat',['Token','请求','费用'],heat)+'</div><div class="grid" style="grid-template-rows:repeat(6,1fr);grid-auto-flow:column;grid-template-columns:repeat('+colsN+',1fr)">'+cells+'</div><div class="axis">'+Array.from({length:5},(_,i)=>{const t0=start+(prevLen-1)*i/4;return '<span>'+(daysCount===1?timeStr(t0).slice(11,16):tinyDay(t0))+'</span>'}).join('')+'</div></div>';
+
+  const groups=new Map();
+  for(const v of a){if(!groups.has(v.m))groups.set(v.m,[]);groups.get(v.m).push(v)}
+  const parts=[...groups].map(([m,r])=>({m,r,...summary(r)})).sort((x,y)=>y.t-x.t);
+  const health=parts.map(p=>'<div class="health"><div class="ellipsis">'+shortModel(p.m)+'</div><div class="track">'+buckets(p.r,start,end,32).map((v,i)=>{
+    const t0=start+prevLen*i/32, t1=start+prevLen*(i+1)/32;
+    const bg=(v.err||v.rl)?'#dc5b62':v.stop?'#ae8347':v.n?'#57895a':'var(--dim)';
+    return '<div class="block" data-slice="'+t0+','+t1+'" data-m="'+esc(p.m)+'" style="background:'+bg+'" data-tip="'+esc(shortTime(t0)+' – '+shortTime(t1)+'\n返回 '+v.n+' · 中断 '+v.stop+' · 错误/限额 '+(v.err+v.rl))+'"></div>';
+  }).join('')+'</div><div class="right muted">'+num(p.n)+' 次</div></div>').join('');
+
+  function ringBox(k,title,total){
+    const list=parts.map((p,i)=>{
+      const c=colors[i%colors.length], fr=total?p[k]/total:0;
+      return '<div class="part"><div class="ellipsis" style="cursor:pointer" data-model="'+esc(p.m)+'"><i class="dot" style="color:'+c+'"></i>'+shortModel(p.m)+'</div><b>'+(k==='t'?fmt(p.t):p.k?money(p.f):'—')+'</b><span class="muted right">'+(k==='f'&&!p.k?'—':pct(fr))+'</span></div>';
+    }).join('');
+    const bigLbl=k==='t'?fmt(total):(q.k?money(total):'—');
+    const subLbl=k==='t'?'Token':data.currency;
+    return '<div class="box"><h2>'+title+'分布</h2><div class="ringWrap">'+svgDonut(parts,k,total,bigLbl,subLbl)+'<div class="parts">'+(list||'<span class="muted">暂无记录</span>')+'</div></div></div>';
+  }
+
+  const projMap=new Map(), sessMap=new Map();
+  for(const e of a){
+    const pk=projectId(e);
+    if(!projMap.has(pk))projMap.set(pk,{key:pk,name:labelProject(e),caption:projectCaption(e),titles:new Set(),n:0,o:0,t:0,f:0,d:0});
+    const pr=projMap.get(pk);
+    if(!e.psid&&displayThread(e))pr.titles.add(displayThread(e));
+    if(e.r==='usage'){pr.n++;pr.o+=e.o;pr.t+=e.i+e.o;pr.f+=(localFee(e)||0)}
+    pr.d+=(e.d||0);
+
+    const sk=sessionKey(e);
+    if(!sessMap.has(sk))sessMap.set(sk,{sid:e.sid,psid:e.psid?[e.dev||'local',e.prod,e.psid].join('|'):'',scope:sk,title:displayThread(e),proj:labelProject(e),caption:projectCaption(e),src:e.src||'未知',n:0,o:0,f:0,d:0,tc:0,childF:0,childN:0});
+    const sr=sessMap.get(sk);
+    if(e.r==='usage'){sr.n++;sr.o+=e.o;sr.f+=(localFee(e)||0)}
+    sr.d+=(e.d||0);sr.tc+=(e.tc||0);
+  }
+  for(const sr of sessMap.values()){
+    if(sr.psid&&sessMap.has(sr.psid)){const par=sessMap.get(sr.psid);par.childN++;par.childF+=sr.f}
+  }
+  const sortFn=(x,y)=>sessSort==='out'?y.o-x.o:sessSort==='dur'?y.d-x.d:y.f-x.f;
+  const topSessions=[...sessMap.values()].sort(sortFn).slice(0,10);
+  const topProjects=[...projMap.values()].sort(sortFn).slice(0,10);
+  const sessTable='<div class="box table"><div class="row wrap" style="padding:13px 15px"><div><h2>会话排行（Top 10）</h2><small>父子会话独立计量，不重复汇总 · 点击进入明细</small></div>'+tabs('sessSort',['按费用','按输出','按耗时'],['usd','out','dur'].indexOf(sessSort))+'</div><table class="fitTable"><colgroup><col style="width:45%"><col style="width:17%"><col style="width:17%"><col style="width:21%"></colgroup><thead><tr><th class="left">会话 / 项目</th><th>输出</th><th>耗时</th><th>自身费用</th></tr></thead><tbody>'+(topSessions.map(s=>{
+    const title=s.title||s.proj;
+    const meta=[s.title?(s.caption.startsWith('独立对话')||s.caption.startsWith('共 ')?s.caption:s.proj):s.sid,s.src].filter(Boolean).join(' · ');
+    const tip=esc(title+'\n'+meta+'\n会话 '+s.sid+' · '+s.src+(s.childN?'\n含 '+s.childN+' 个子会话（另计 '+money(s.childF,4)+'）':'')+'\n精确费用 '+money(s.f,4)+' · 耗时 '+s.d.toFixed(1)+'s');
+    const tags=(s.psid?'<span class="tag">子</span>':'')+(s.childN?'<span class="tag">+'+s.childN+'子</span>':'');
+    return '<tr data-sess="'+esc(s.sid)+'" data-scope="'+esc(s.scope)+'" data-tip="'+tip+'"><td class="left"><span class="rankName">'+esc(title)+'</span><div class="subMeta"><span class="ellipsis">'+esc(meta)+'</span>'+tags+'</div></td><td>'+fmt(s.o)+'</td><td>'+fmtDur(s.d)+'</td><td>'+money(s.f,2)+(s.childF>0?'<small>子 '+money(s.childF,2)+'</small>':'')+'</td></tr>';
+  }).join('')||'<tr><td colspan="4" class="empty">暂无会话数据</td></tr>')+'</tbody></table></div>';
+  const projTable='<div class="box table"><div class="row" style="padding:13px 15px"><div><h2>项目排行（Top 10）</h2><small>独立对话显示标题 · 点击筛选</small></div></div><table class="fitTable"><colgroup><col style="width:39%"><col style="width:14%"><col style="width:15%"><col style="width:15%"><col style="width:17%"></colgroup><thead><tr><th class="left">项目</th><th>请求</th><th>输出</th><th>耗时</th><th>费用</th></tr></thead><tbody>'+(topProjects.map(p=>{
+    const list=[...p.titles].filter(t=>t!==p.name);
+    const extra=list.length?'\n关联对话\n'+list.slice(0,8).join('\n')+(list.length>8?'\n另有 '+(list.length-8)+' 个对话':''):'';
+    const tip=esc(p.name+(p.caption?'\n'+p.caption:'')+extra+'\n用量记录 '+num(p.n)+' 次 · 输出 '+num(p.o)+'\n耗时 '+p.d.toFixed(1)+'s · 费用 '+money(p.f,4));
+    return '<tr data-proj="'+esc(p.key)+'" data-tip="'+tip+'"><td class="left"><span class="rankName">'+esc(p.name)+'</span><small class="trunc">'+esc(p.caption|| (p.titles.size?p.titles.size+' 个对话':''))+'</small></td><td>'+num(p.n)+'</td><td>'+fmt(p.o)+'</td><td>'+fmtDur(p.d)+'</td><td>'+money(p.f,2)+'</td></tr>';
+  }).join('')||'<tr><td colspan="5" class="empty">暂无项目数据</td></tr>')+'</tbody></table></div>';
+
+  return counts(a)+'<div class="cards">'+cards+'</div>'+budgetHtml+hourlyHtml+heatHtml+
+    '<div class="box"><div class="row"><h2>模型健康时间线</h2><div class="legend">'+dot('返回用量','green')+dot('中断','gold')+dot('错误/限额','red')+'<span>灰色无记录</span></div></div>'+(health||'<div class="empty">该时段暂无模型活动</div>')+'</div>'+
+    '<div class="split">'+ringBox('t','Token',q.t)+ringBox('f','费用',q.f)+'</div>'+
+    '<div class="split">'+sessTable+projTable+'</div>'+
+    '<div class="info">所有汇总均基于去重后的本地记录。父子会话分项计量，绝不重复叠加。</div>';
+}
+
+// ==================== TAB 1: QUOTA (P0-02) ====================
+function quotaStatusMeta(w, now){
+  if(w.resetsAt!=null && now>=w.resetsAt)return {code:'waiting',label:'等待新快照',cls:'',color:'var(--blue)',ico:ICO.wait};
+  if(w.remainingPercent<=0.0001)return {code:'exhausted',label:'已触顶',cls:'err',color:'var(--red)',ico:ICO.err};
+  if(w.remainingPercent<=5)return {code:'critical',label:'即将触顶',cls:'err',color:'var(--red)',ico:ICO.err};
+  if(w.remainingPercent<=20)return {code:'low',label:'接近限额',cls:'warn',color:'var(--amber)',ico:ICO.warn};
+  return {code:'normal',label:'正常',cls:'ok',color:'var(--green)',ico:ICO.ok};
+}
+function renderQuotaCard(pool, w, now){
+  const st=quotaStatusMeta(w,now);
+  const eta=data.etaByKey?.[pool.poolKey+'|'+w.kindKey];
+  const pctForRing=st.code==='waiting'?0:w.remainingPercent;
+  const ringHtml=svgGauge(pctForRing, st.color, st.code==='waiting'?'待确认':pctRaw(w.remainingPercent), '剩余');
+
+  const resetVal=st.code==='waiting'
+    ?'<span class="blue">已到预计重置点 · 倒计时 00:00（等待新快照）</span>'
+    :w.resetsAt
+      ?timeStr(w.resetsAt)+' · <b class="blue" data-reset="'+w.resetsAt+'">'+fmtCD(w.resetsAt-now)+'</b>'
+      :(w.resetTimeAnomaly?'<span class="gold">重置时间单位异常，已降级</span>':'重置时间未知');
+
+  // Bottom cycle bar for visual symmetry and clear semantics
+  let footHtml='';
+  if(w.kindKey==='7d'&&w.windowMinutes>=10070&&w.windowMinutes<=10090&&w.resetsAt&&now<w.resetsAt){
+    const dur=w.windowMinutes*60, start=w.resetsAt-dur;
+    if(now>=start){
+      const timePct=Math.max(0,Math.min(100,(now-start)/dur*100));
+      const delta=w.usedPercent-timePct;
+      const dirTxt=delta>=0?'快':'慢';
+      footHtml='<div class="qFoot"><div class="row" style="margin-bottom:6px"><small>七天消耗节奏（已用 '+pctRaw(w.usedPercent)+' vs 时间进度 '+timePct.toFixed(1)+'%）</small><b class="'+(delta>10?'gold':delta<0?'green':'')+'" style="font-size:12px">较匀速'+dirTxt+' '+Math.abs(delta).toFixed(1)+' 个百分点</b></div><div class="barbg"><div class="barfill" style="width:'+Math.min(100,w.usedPercent)+'%;background:'+(delta>10?'var(--amber)':'var(--green)')+'"></div><div class="refline" style="left:'+timePct.toFixed(1)+'%" data-tip="七天匀速参考线（时间已过 '+timePct.toFixed(1)+'%）"></div></div></div>';
+    }
+  } else if(w.resetsAt&&w.windowMinutes&&now<w.resetsAt){
+    const dur=w.windowMinutes*60, start=w.resetsAt-dur;
+    const elapsedPct=Math.max(0,Math.min(100,(now-start)/dur*100));
+    footHtml='<div class="qFoot"><div class="row" style="margin-bottom:6px"><small>本轮已用进度（已用 '+pctRaw(w.usedPercent)+' · 周期已过 '+elapsedPct.toFixed(0)+'%）</small><small>'+(eta?'<span class="gold">估算耗尽 '+shortTime(eta)+'</span>':'估算起点 '+shortTime(start))+'</small></div><div class="barbg"><div class="barfill" style="width:'+Math.min(100,w.usedPercent)+'%;background:'+st.color+'"></div><div class="refline" style="left:'+elapsedPct.toFixed(1)+'%" data-tip="本轮已过去时间比例"></div></div></div>';
+  } else if(st.code==='waiting'){
+    footHtml='<div class="qFoot"><div class="row"><small class="blue">快照已超过预计重置时间，待下次请求或新日志到达后更新，不承诺已解限。</small></div></div>';
+  }
+
+  return '<div class="box qcard"><div><div class="row"><div class="wrap" style="gap:6px">'+st.ico+'<h3>'+esc(w.label)+'</h3></div><span class="tag '+st.cls+'">'+esc(st.label)+'</span></div>'+
+    '<div class="ringWrap" style="margin-top:12px">'+ringHtml+
+    '<div class="kvGrid">'+
+      '<span class="k">剩余 / 已用</span><span class="v"><b>'+pctRaw(w.remainingPercent)+'</b> <span class="muted">· 已用 '+pctRaw(w.usedPercent)+'</span></span>'+
+      '<span class="k">重置与倒计时</span><span class="v">'+resetVal+'</span>'+
+      '<span class="k">采样时间</span><span class="v muted">'+timeStr(w.sampledAt)+'</span>'+
+      '<span class="k">数据来源</span><span class="v muted">'+esc(w.source)+(eta&&w.kindKey==='7d'?' · <span class="gold">估算耗尽 '+shortTime(eta)+'</span>':'')+'</span>'+
+    '</div></div></div>'+footHtml+'</div>';
+}
+
+let plot = null, fullCycle = false;
+function renderQuotaCurve(pool,kindKey,startT,endT){
+  plot=null;
+  const windowInfo=pool.windows?.[kindKey];
+  const pts=(data.quota?.history||[]).filter(p=>p.poolKey===pool.poolKey&&p.kindKey===kindKey&&p.t>=startT&&p.t<endT&&p.t<=data.now)
+    .sort((a,b)=>a.t-b.t);
+  if(!pts.length)return '<div class="empty">所选周期内暂无该窗口的历史快照曲线</div>';
+  const W=1060,H=204,L=48,R=W-24,T=16,B=H-28;
+  const first=pts[0],last=pts.at(-1);
+  const zoomable=last.t>first.t&&last.t-first.t<(endT-startT)*.96;
+  const zoom=zoomable&&!fullCycle;
+  const lo=zoom?first.t:startT,hi=zoom?last.t:endT, span=Math.max(.001,hi-lo);
+  const x=t=>L+(R-L)*(t-lo)/span, y=p=>T+(B-T)*(1-p/100);
+  const gap=kindKey==='5h'?2700:21600,segments=[],resets=new Set();
+  let segment=[];
+  for(const p of pts){
+    const prev=segment.at(-1);
+    if(prev){
+      const reset=prev.resetsAt&&p.resetsAt&&Math.abs(prev.resetsAt-p.resetsAt)>60;
+      if(reset&&prev.resetsAt>=lo&&prev.resetsAt<=hi)resets.add(prev.resetsAt);
+      if(reset||p.t-prev.t>gap){segments.push(segment);segment=[]}
+    }
+    segment.push(p);
+  }
+  segments.push(segment);
+  if(windowInfo?.resetsAt>=lo&&windowInfo.resetsAt<=hi)resets.add(windowInfo.resetsAt);
+  let grid='';
+  for(const v of [0,20,50,80,100]){
+    const color=v===20?'var(--amber)':'var(--muted)';
+    grid+='<line x1="'+L+'" x2="'+R+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="'+(v===20?color:'var(--border)')+'" '+(v===20?'stroke-dasharray="4 5" opacity=".5"':'')+'/>'+
+      '<text x="'+(L-10)+'" y="'+(y(v)+4)+'" fill="'+color+'" font-size="11.5" text-anchor="end">'+v+'%</text>';
+  }
+  const marks=[...resets].map(t=>'<line x1="'+x(t)+'" x2="'+x(t)+'" y1="'+T+'" y2="'+B+'" stroke="var(--amber)" stroke-dasharray="4 4"/>'+
+    '<text x="'+(x(t)-5)+'" y="12" fill="var(--amber)" font-size="11" text-anchor="end">重置</text>').join('');
+  const lines=segments.map(seg=>{
+    const coords=seg.map(p=>x(p.t).toFixed(2)+','+y(p.remainingPercent).toFixed(2));
+    // A solitary sample has no slope. Draw a short dash, never bridge a break.
+    if(seg.length===1)coords.push((x(seg[0].t)+.7)+','+y(seg[0].remainingPercent));
+    return '<polyline points="'+coords.join(' ')+'" fill="none" stroke="var(--blue)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+  }).join('');
+  const labels=[0,.25,.5,.75,1].map(f=>{
+    const t=lo+span*f;
+    const label=span<300?timeStr(t).slice(-8):shortTime(t);
+    return '<text x="'+x(t)+'" y="'+(H-5)+'" text-anchor="'+(f===0?'start':f===1?'end':'middle')+'" fill="var(--muted)" font-size="11.5">'+label+'</text>';
+  }).join('');
+  const picked=traceRange.map(t=>pts.find(p=>p.t===t)).filter(Boolean).map(p=>'<circle class="picked" cx="'+x(p.t)+'" cy="'+y(p.remainingPercent)+'" r="4.5" fill="var(--blue)" stroke="var(--surface)" stroke-width="1.5"/>').join('');
+  plot={pts,x,y,gap,L,R,T,B};
+  const controls=zoomable?'<button class="border" data-cmd="chartSpan">'+(zoom?'查看完整周期':'仅看采样时段')+'</button>':'';
+  return '<div class="row wrap chartControls"><span><b>剩余 '+pctRaw(last.remainingPercent)+'</b>　<small>'+
+    (zoom?'采样时段':'完整时段')+' · '+(windowInfo?.resetsAt?shortTime(windowInfo.resetsAt)+' 重置':'未确认重置时间')+'</small></span>'+controls+'</div>'+
+    '<svg class="chartSvg quotaLine" role="img" aria-label="剩余额度折线图，悬停读数，点击两次查看区间" viewBox="0 0 '+W+' '+H+'">'+grid+marks+lines+labels+picked+
+    '<g class="probe" visibility="hidden" pointer-events="none"><line y1="'+T+'" y2="'+B+'" stroke="var(--muted)" stroke-dasharray="3 4" opacity=".7"/><circle r="4" fill="var(--blue)" stroke="var(--surface)" stroke-width="1.5"/></g>'+
+    '<rect class="plotHit" x="'+(L-6)+'" y="'+(T-6)+'" width="'+(R-L+12)+'" height="'+(B-T+12)+'" fill="transparent"/></svg>';
+}
+// Transform pointer coordinates back to the SVG viewBox. Only a single hover marker is needed.
+function nearestSample(ev,svg){
+  if(!plot||!svg.getScreenCTM())return null;
+  const {pts,x,y,gap,L,R,T,B}=plot;
+  const loc=new DOMPoint(ev.clientX,ev.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  if(loc.x<L-7||loc.x>R+7||loc.y<T-7||loc.y>B+7)return null;
+  let lo=0,hi=pts.length;
+  while(lo<hi){const m=(lo+hi)>>1;if(x(pts[m].t)<loc.x)lo=m+1;else hi=m}
+  const a=pts[lo-1],b=pts[lo];
+  const hit=!a?b:!b?a:loc.x-x(a.t)<=x(b.t)-loc.x?a:b;
+  if((!a||!b||b.t-a.t>gap||a.resetsAt!==b.resetsAt)&&Math.abs(x(hit.t)-loc.x)>9)return null;
+  return hit;
+}
+function showSample(ev,svg){
+  const probe=svg.querySelector('.probe'),tip=$('tip'),p=nearestSample(ev,svg);
+  probe.setAttribute('visibility',p?'visible':'hidden');
+  tip.hidden=!p;
+  if(!p)return;
+  probe.setAttribute('transform','translate('+plot.x(p.t)+' 0)');
+  probe.querySelector('circle').setAttribute('cy',plot.y(p.remainingPercent));
+  tip.textContent=timeStr(p.t)+'\n剩余 '+pctRaw(p.remainingPercent)+' · 已用 '+pctRaw(p.usedPercent);
+  placeTip(ev,tip);
+}
+
+function renderQuota(){
+  const qs=data.quota||{pools:{},history:[]};
+  const pools=Object.values(qs.pools||{}).sort((a,b)=>b.lastUpdated-a.lastUpdated);
+  const now=data.now||Date.now()/1000;
+  if(!pools.length){
+    return '<div class="box empty"><h2>暂无官方额度快照</h2><p class="info" style="margin-top:8px">尚未在本机 Codex 日志中发现有效的 rate_limits 字段。TokenPulse 不会凭 Token 数量、价格或对话次数伪造官方额度。</p></div>';
+  }
+  const pool=qs.pools?.[qs.activePoolKey]||pools[0];
+  const poolSelector=pools.length>1
+    ?'<select id="poolSelect" aria-label="选择额度池">'+pools.map(p=>'<option value="'+esc(p.poolKey)+'" '+(p.poolKey===pool.poolKey?'selected':'')+'>'+esc(displayPool(p)+' · '+displayAccount(p))+'</option>').join('')+'</select>'
+    :'<span class="tag">'+esc(displayPool(pool))+'</span>';
+
+  const wins=[];
+  if(pool.windows?.['5h'])wins.push(pool.windows['5h']);
+  if(pool.windows?.['7d'])wins.push(pool.windows['7d']);
+  for(const [k,w] of Object.entries(pool.windows||{})){if(k!=='5h'&&k!=='7d')wins.push(w)}
+
+  let noticeHtml='';
+  if(pool.limitNotice){
+    noticeHtml='<div class="banner err">'+(pool.limitNotice.kindKey?'客户端限制提示':'历史限制提示，归属待确认')+' <b>'+esc(pool.limitNotice.reason)+'</b>（采样时间 '+timeStr(pool.limitNotice.sampledAt)+'，来源 '+esc(pool.limitNotice.source)+'）。若下方窗口仍显示有剩余，请以客户端实际通知为准；未明确归属窗口的限制事件不会强行标到某个环上。</div>';
+  }
+
+  const activeKind=(pool.windows?.[quotaPeriod]?quotaPeriod:(wins[0]?.kindKey||'5h'));
+  const wSel=pool.windows?.[activeKind];
+  let cStart, cEnd, cycleBadge;
+  if(wSel&&wSel.resetsAt&&wSel.windowMinutes){
+    cStart=wSel.resetsAt-wSel.windowMinutes*60;
+    cEnd=wSel.resetsAt;
+    cycleBadge=(now>=cEnd?'已结束周期':'本轮周期')+'（起点由重置点推算，标为估算：'+shortTime(cStart)+' – '+shortTime(wSel.resetsAt)+'）';
+  } else {
+    const dur=activeKind==='7d'?7*86400:5*3600;
+    cStart=now-dur; cEnd=now;
+    cycleBadge=(activeKind==='7d'?'最近 7 天':'最近 5 小时')+'（缺少可靠周期边界，未与官方周期混用）';
+  }
+
+  const poolRows=rows.filter(r=>localRow(r)&&r.pool===pool.poolKey&&(!model||r.m===model));
+  const localUsage=poolRows.filter(r=>r.t>=cStart&&r.t<cEnd);
+  const pending=now>=cEnd&&wSel?.resetsAt?summary(poolRows.filter(r=>r.t>=cEnd&&r.t<=now)):null;
+  const lq=summary(localUsage);
+  const modelChoices='<select id="models" aria-label="本地用量模型筛选"><option value="">全部模型</option>'+[...new Set(rows.map(r=>r.m))].map(m=>'<option value="'+esc(m)+'" '+(m===model?'selected':'')+'>'+esc(m)+'</option>').join('')+'</select>';
+
+  return '<div class="box"><div class="row wrap"><div class="wrap">'+poolSelector+'<span class="tag accountTag '+(pool.accountConfirmed?'ok':'warn')+'" data-tip="'+esc(displayAccount(pool)+' · '+pool.accountLabel)+'">'+esc(displayAccount(pool))+'</span><small>最后更新 '+timeStr(pool.lastUpdated)+'</small></div><div class="actions"><button class="border" data-cmd="clearQuotaHistory">清空额度历史</button></div></div></div>'+
+    noticeHtml+
+    '<div class="'+(wins.length>=2?'split':'col')+'">'+wins.map(w=>renderQuotaCard(pool,w,now)).join('')+'</div>'+
+    reviewPanel(pool)+counts(localUsage)+planner(pool,wSel,rows.filter(r=>localRow(r)&&r.pool===pool.poolKey&&r.t>=cStart&&r.t<cEnd))+
+    '<div class="box"><div class="row wrap"><div><h2>剩余额度趋势</h2><small>'+esc(cycleBadge)+'</small></div>'+
+    tabs('quotaPeriod',wins.map(w=>w.resetsAt?'本轮 '+w.label:'最近 '+w.label),Math.max(0,wins.findIndex(w=>w.kindKey===activeKind)))+
+    '</div>'+renderQuotaCurve(pool,activeKind,cStart,cEnd)+traceCard(pool,wSel)+
+    '<div class="info" style="margin-top:8px">悬停查看剩余额度，点击两处回顾用量。虚线标出 20% 预警线，重置和长时间无采样处断开。当前额度池「'+esc(pool.limitName||pool.limitId)+'」。</div></div>'+
+    '<div class="box"><div class="row wrap"><div><h2>所选额度池的本地用量</h2><small>仅计入明确匹配该池的本机 Codex 记录，模型筛选不影响额度百分比'+(pending?'<br>重置点后待确认用量 '+num(pending.n)+' 条 · '+fmt(pending.t)+' Token':'')+'</small></div><div class="actions">'+modelChoices+'<span class="tag">'+num(lq.n)+' 条用量记录 · '+fmt(lq.t)+' Token · '+(lq.k?money(lq.f):'—')+'</span></div></div><div class="info" style="margin-top:8px">输入 '+fmt(lq.i)+'（缓存命中 '+pct(lq.c/lq.i)+'） · 输出 '+fmt(lq.o)+'（含推理 '+fmt(lq.a)+'） · 工具调用 '+num(lq.tools)+' 次</div></div>';
+}
+
+// ==================== TAB 2: SPEED & DIAGNOSTICS (P1-06/07/08/09/12) ====================
+function renderDualCurve(a,start,end){
+  const usage=a.filter(r=>r.r==='usage');
+  if(!usage.length)return '<div class="empty">该时段暂无速度与缓存采样</div>';
+  const n=Math.min(40,Math.max(14,Math.round((end-start)/3600)||24));
+  const bks=Array.from({length:n},()=>({spd:[],i:0,c:0}));
+  const spanLen=Math.max(1,end-start);
+  for(const r of usage){
+    const idx=Math.floor((r.t-start)*n/spanLen);
+    if(!bks[idx])continue;
+    if(r.d>=0.25)bks[idx].spd.push(r.o/r.d);
+    bks[idx].i+=r.i;bks[idx].c+=r.c;
+  }
+  const pts=bks.map((b,i)=>({
+    t:start+spanLen*(i+0.5)/n,
+    speed:b.spd.length?b.spd.reduce((x,y)=>x+y,0)/b.spd.length:null,
+    hit:b.i>0?b.c/b.i*100:null
+  }));
+  const maxS=Math.max(...pts.map(p=>p.speed||0),20);
+  const W=1060,H=215,padL=52,padR=48,padT=18,padB=28;
+  const xOf=i=>padL+(W-padL-padR)*i/Math.max(1,pts.length-1);
+  const yS=v=>padT+(H-padT-padB)*(1-v/maxS);
+  const yH=v=>padT+(H-padT-padB)*(1-v/100);
+  let grid='';
+  for(const frac of [0,0.25,0.5,0.75,1]){
+    const y=padT+(H-padT-padB)*(1-frac);
+    grid+='<line x1="'+padL+'" y1="'+y+'" x2="'+(W-padR)+'" y2="'+y+'" stroke="var(--border)" stroke-opacity="0.7"/>'+
+      '<text x="'+(padL-8)+'" y="'+(y+4)+'" fill="var(--blue)" font-size="10.5" text-anchor="end">'+(maxS*frac).toFixed(0)+' t/s</text>'+
+      '<text x="'+(W-padR+8)+'" y="'+(y+4)+'" fill="var(--green)" font-size="10.5">'+Math.round(frac*100)+'%</text>';
+  }
+  const segLine=(key,yFn,color)=>{
+    let out='', cur=[];
+    pts.forEach((p,i)=>{
+      if(p[key]==null){if(cur.length>1)out+='<polyline fill="none" stroke="'+color+'" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="'+cur.join(' ')+'"/>';cur=[]}
+      else cur.push(xOf(i).toFixed(1)+','+yFn(p[key]).toFixed(1));
+    });
+    if(cur.length>1)out+='<polyline fill="none" stroke="'+color+'" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="'+cur.join(' ')+'"/>';
+    return out;
+  };
+  const dots=pts.map((p,i)=>{
+    let s='';
+    if(p.speed!=null)s+='<circle cx="'+xOf(i).toFixed(1)+'" cy="'+yS(p.speed).toFixed(1)+'" r="3.2" fill="var(--blue)" stroke="var(--surface)" stroke-width="1.2" data-tip="'+esc(shortTime(p.t)+'\n均速 '+p.speed.toFixed(1)+' t/s'+(p.hit!=null?'\n缓存命中 '+p.hit.toFixed(1)+'%':''))+'"/>';
+    if(p.hit!=null)s+='<circle cx="'+xOf(i).toFixed(1)+'" cy="'+yH(p.hit).toFixed(1)+'" r="2.8" fill="var(--green)" stroke="var(--surface)" stroke-width="1.2" data-tip="'+esc(shortTime(p.t)+'\n缓存命中 '+p.hit.toFixed(1)+'%')+'"/>';
+    return s;
+  }).join('');
+  return '<svg class="chartSvg" viewBox="0 0 '+W+' '+H+'">'+grid+
+    segLine('speed',yS,'var(--blue)')+segLine('hit',yH,'var(--green)')+dots+
+    '<text x="'+padL+'" y="'+(H-6)+'" fill="var(--muted)" font-size="11">'+shortTime(start)+'</text>'+
+    '<text x="'+(W-padR)+'" y="'+(H-6)+'" fill="var(--muted)" font-size="11" text-anchor="end">'+shortTime(end)+'</text></svg>';
+}
+
+const reliableStream=r=>r.streamSeconds>=.5&&r.o-r.a>=20&&r.d>=r.streamSeconds&&!(r.o-r.a>=500&&r.streamSeconds<1.5&&r.streamSeconds<r.d*.06);
+function renderDiagnostics(a,start,end){
+  const u=a.filter(x=>x.r==='usage');
+  const pctl=(arr,p)=>{if(!arr.length)return null;const s=[...arr].sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.max(0,Math.ceil(s.length*p)-1))]};
+  const turns=rollup(a);
+  const ttfts=turns.map(x=>x.tt).filter(x=>x!=null&&x>=0);
+  const durs=turns.map(x=>x.elapsed).filter(x=>x>0);
+  const spds=u.filter(x=>x.d>=0.25).map(x=>x.o/x.d);
+  const latCards='<div class="cards4">'+
+    '<div class="box"><small>整轮首字延迟 (TTFT)</small><div class="quote" style="margin-top:4px">'+(ttfts.length?pctl(ttfts,.5).toFixed(2)+'s':'—')+'</div><div class="info">P50 / P95：'+(ttfts.length?pctl(ttfts,.5).toFixed(2)+'s / '+pctl(ttfts,.95).toFixed(2)+'s':'—')+'<br>有效样本 '+num(ttfts.length)+' / '+num(turns.length)+' 轮</div></div>'+
+    '<div class="box"><small>整轮耗时（含工具与等待）</small><div class="quote" style="margin-top:4px">'+(durs.length?pctl(durs,.5).toFixed(1)+'s':'—')+'</div><div class="info">P50 / P95：'+(durs.length?pctl(durs,.5).toFixed(1)+'s / '+pctl(durs,.95).toFixed(1)+'s':'—')+'<br>有效样本 '+num(durs.length)+' 条</div></div>'+
+    '<div class="box"><small>步骤均速 · 含等待</small><div class="quote" style="margin-top:4px">'+(spds.length?pctl(spds,.5).toFixed(1)+' t/s':'—')+'</div><div class="info">P50 / P95：'+(spds.length?pctl(spds,.5).toFixed(1)+' / '+pctl(spds,.95).toFixed(1)+' t/s':'—')+'<br>流式估速仅在小面板显示全机合计</div></div>'+
+    '<div class="box"><small>最近上下文占用估算</small><div class="quote" style="margin-top:4px">'+(u[0]?fmt(u[0].i):'—')+'</div><div class="info">'+(u[0]&&u[0].cw?'窗口上限 '+fmt(u[0].cw)+'（占用 '+pct(u[0].i/u[0].cw)+'）':'窗口上限未知')+'<br>与整段累计 Token 区分显示</div></div>'+
+    '</div>';
+
+  const mtMap=new Map();
+  for(const r of u){
+    const k=r.m+'||'+r.s;
+    if(!mtMap.has(k))mtMap.set(k,{m:r.m,s:r.s,n:0,spds:[],ttfts:[],i:0,c:0});
+    const g=mtMap.get(k);g.n++;g.i+=r.i;g.c+=r.c;
+    if(r.d>=0.25)g.spds.push(r.o/r.d);
+    if(r.tt!=null)g.ttfts.push(r.tt);
+  }
+  const mtRows=[...mtMap.values()].sort((x,y)=>y.n-x.n).map(g=>'<tr><td class="left">'+shortModel(g.m)+'</td><td class="left"><span class="tag">'+esc(g.s)+'</span></td><td>'+num(g.n)+'</td><td>'+(g.spds.length?pctl(g.spds,.5).toFixed(1)+' t/s':'—')+'</td><td>'+(g.ttfts.length?pctl(g.ttfts,.5).toFixed(2)+'s':'—')+'</td><td>'+pct(g.c/g.i)+'</td></tr>').join('');
+
+  const q=summary(a);
+  let reroutes=0, routeKnown=0, reqIdCount=0, retryMerged=0, weak=0, variants=0;
+  const reqIds=new Set();
+  for(const r of a){
+    if(r.r==='usage'&&r.rid){reqIdCount++;if(reqIds.has(reqKey(r)))retryMerged++;else reqIds.add(reqKey(r))}
+    if(r.r==='usage'&&r.rm){
+      const v=route(r);if(v==='弱关联')weak++;
+      else if(v!=='未知'){routeKnown++;if(v==='疑似跨模型')reroutes++;if(v==='同族变体'||v==='已知别名')variants++}
+    }
+  }
+  const outcomeBox='<div class="box"><h2>请求结果与模型路由证据</h2><div class="wrap" style="margin-top:10px">'+
+    '<span class="tag ok">用量记录 '+num(q.n)+'</span><span class="tag err">明确失败 '+num(q.err)+'</span><span class="tag err">限额 '+num(q.rl)+'</span><span class="tag warn">重试记录 '+(q.retry?num(q.retry):'未观测到')+'</span><span class="tag warn">取消/中断 '+num(q.stop)+'</span><span class="tag">未知 '+num(q.unk)+'</span></div>'+
+    '<div class="info" style="margin-top:10px">返回模型 · '+(routeKnown?'检测到 <b>'+reroutes+'</b> 次改路由（有效双侧证据 '+routeKnown+' 条）':'<b>未知</b>（当前日志缺少成对的请求/返回模型证据）')+' · 别名或变体 '+variants+' · 时间弱关联 '+weak+'<br>可关联请求 ID '+(reqIdCount?num(reqIds.size)+' 个唯一 ID（重复标识 '+retryMerged+' 条）':'无（不推算网络成功率）')+'</div></div>';
+
+  const visible=new Set(a.map(r=>r._index));
+  const compIDs=new Set(u.filter(r=>r.cmp).map(r=>JSON.stringify([r.sid,r.t,r.m,r.proj])));
+  const comps=(data.compactions||[]).filter(c=>compIDs.has(JSON.stringify([c.sessionKey,c.t,c.model,c.project])));
+  const compBox='<div class="box table"><div class="row" style="padding:13px 16px"><div><h2>上下文压缩记录</h2><small>显式压缩事件与无事件“疑似变化”严格区分</small></div><span class="muted">共 '+comps.length+' 条</span></div><div class="scroll"><table><thead><tr><th class="left">时间</th><th class="left">会话 / 项目</th><th class="left">类型</th><th>压缩前输入</th><th>压缩后输入</th><th>变化</th></tr></thead><tbody>'+(comps.slice(0,20).map(c=>'<tr><td class="left">'+shortTime(c.t)+'</td><td class="left"><span class="cellTrunc" data-tip="'+esc(c.sessionKey+' · '+(c.project||'—'))+'">'+esc(c.sessionKey)+' · '+esc(c.project||'—')+'</span></td><td class="left"><span class="tag '+(c.explicit?'ok':'warn')+'">'+(c.explicit?'显式压缩':'疑似变化')+'</span></td><td>'+fmt(c.beforeInput)+'</td><td>'+fmt(c.afterInput)+'</td><td>'+(c.beforeInput?((c.afterInput-c.beforeInput)/c.beforeInput*100).toFixed(0)+'%':'—')+'</td></tr>').join('')||'<tr><td colspan="6" class="empty">所选时段内未检测到上下文压缩或疑似变化</td></tr>')+'</tbody></table></div></div>';
+
+  const cc=data.cacheConfig||{windowSeconds:300,highHitThreshold:0.8,lowHitThreshold:0.4,minInputTokens:4000};
+  const anoms=(data.anomalies||[]).filter(x=>visible.has(x.entryIndex));
+  const anomBox='<div class="box"><div class="row wrap"><div><h2>缓存异常诊断</h2><small>比较同会话、模型及档位 · 单列压缩和小样本</small></div><div class="actions wrap"><label class="muted">窗口(分)<input id="ccWin" type="number" style="width:58px;margin-left:4px" value="'+Math.round(cc.windowSeconds/60)+'"></label><label class="muted">高≥%<input id="ccHi" type="number" style="width:54px;margin-left:4px" value="'+Math.round(cc.highHitThreshold*100)+'"></label><label class="muted">低<%<input id="ccLo" type="number" style="width:54px;margin-left:4px" value="'+Math.round(cc.lowHitThreshold*100)+'"></label><label class="muted">最小输入<input id="ccMin" type="number" style="width:74px;margin-left:4px" value="'+cc.minInputTokens+'"></label><button class="border" data-cmd="saveCacheCfg">应用规则</button></div></div>'+
+    '<div class="scroll" style="margin-top:10px"><table><thead><tr><th class="left">时间</th><th class="left">分类</th><th class="left">会话 / 模型</th><th>间隔</th><th>命中变化</th><th>输入</th><th>可能额外费用</th></tr></thead><tbody>'+(anoms.slice(0,25).map(x=>'<tr><td class="left">'+shortTime(x.t)+'</td><td class="left"><span class="tag '+(x.category==='缓存异常掉落'?'err':'warn')+'">'+esc(x.category)+'</span></td><td class="left">'+esc(x.sessionKey)+' · '+shortModel(x.model)+'</td><td>'+Math.round(x.intervalSeconds)+'s</td><td>'+pct(x.prevHit)+' → <b class="red">'+pct(x.currHit)+'</b></td><td>'+fmt(x.inputTokens)+'</td><td data-tip="'+esc(x.assumption)+'">'+(x.estimatedExtraUsd!=null?usdMoney(x.estimatedExtraUsd,4):'—')+'</td></tr>').join('')||'<tr><td colspan="7" class="empty">当前阈值下未检出缓存骤降事件</td></tr>')+'</tbody></table></div>'+
+    '<div class="info" style="margin-top:8px">额外费用估算假设：比较当前输入若维持前一次命中率时的缓存读取费用与实际未缓存输入费用之差，悬停金额可查看具体口径。</div></div>';
+
+  const turnBox=turnTable(turns);
+
+  const streamRates=u.filter(reliableStream).map(r=>(r.o-r.a)/r.streamSeconds);
+  const speedNote='<div class="box compact row wrap"><b>可见文本流速</b><span>'+(streamRates.length?'中位数 '+pctl(streamRates,.5).toFixed(1)+' t/s · '+streamRates.length+' 条有流式时长':'无可靠逐条流速')+'</span><small>剔除推理与末尾集中写入 · 实时合计估速见小面板</small></div>';
+  const ttCount=u.filter(x=>x.tt!=null).length,short=u.filter(r=>r.burst||r.d>0&&r.d<.25||r.streamSeconds!=null&&!reliableStream(r)).length;
+  const whole=turns.filter(x=>x.elapsed&&x.q.o).map(x=>x.q.o/x.elapsed);
+  const coverage='<div class="box compact wrap">可靠流式时长 '+pct(streamRates.length/u.length)+' · 首字延迟 '+ttCount+' / '+u.length+' 条（'+pct(ttCount/u.length)+'） · 极短或集中写入等异常 '+short+' 条 · 整轮均速中位数 '+(whole.length?pctl(whole,.5).toFixed(1)+' t/s':'—')+'</div>';
+  return counts(a)+latCards+speedNote+coverage+evidencePanel(u)+
+    '<div class="box"><div class="row"><h2>吞吐速度与缓存命中率双曲线</h2><div class="legend">'+dot('均速 (t/s)','blue')+dot('缓存命中率 (%)','green')+'</div></div>'+renderDualCurve(a,start,end)+'</div>'+
+    '<div class="split"><div class="box table"><div class="row" style="padding:13px 16px"><h2>按模型与档位对比（Standard / Fast）</h2></div><table class="fitTable"><colgroup><col style="width:28%"><col style="width:16%"><col style="width:12%"><col style="width:16%"><col style="width:14%"><col style="width:14%"></colgroup><thead><tr><th class="left">模型</th><th class="left">档位</th><th>请求</th><th>P50 均速</th><th>P50 首字</th><th>命中率</th></tr></thead><tbody>'+(mtRows||'<tr><td colspan="6" class="empty">暂无数据</td></tr>')+'</tbody></table></div>'+outcomeBox+'</div>'+
+    anomBox+compBox+turnBox;
+}
+
+// ==================== TAB 3: DETAILS & EXPORT (P1-11, P1-13) ====================
+const sortVal=(v,k)=>k==='fee'?(localFee(v)??-1):k==='speed'?(v.d>=.25?v.o/v.d:-1):k==='input'?v.i-v.c:k==='hit'?v.i?v.c/v.i:-1:v[k]??-1;
+function renderDetails(a,start,end){
+  let shown=a.filter(v=>{
+    if(sessionFilter&&v.sid!==sessionFilter)return false;
+    if(projectFilter&&v.proj!==projectFilter)return false;
+    if(kind===1)return v.r==='usage'&&v.fee==null;
+    if(kind===2)return v.r==='stop';
+    if(kind===3)return v.r==='error'||v.status==='error';
+    if(kind===4)return v.r==='rate_limit';
+    if(kind===5)return !!v.cmp;
+    if(kind===6)return v.r==='retry'||v.retries>0;
+    if(kind===7)return !v.pool&&localRow(v);
+    if(kind===8)return v.r==='usage'&&v.i>0&&v.c/v.i<0.4;
+    if(kind===9)return v.tt>=5||v.d>=30;
+    if(kind===10)return ['同族变体','疑似跨模型','已知别名'].includes(route(v));
+    return true;
+  });
+  if(focusSlice){const [lo,hi]=focusSlice.split(',').map(Number);shown=shown.filter(v=>v.t>=lo&&v.t<hi)}
+  shown.sort((x,y)=>dir*(sortVal(x,sort)>sortVal(y,sort)?1:sortVal(x,sort)<sortVal(y,sort)?-1:0));
+  displayedIndices=shown.map(r=>r._index);
+  const pages=Math.max(1,Math.ceil(shown.length/25));page=Math.min(page,pages-1);
+  const cols=[['时间','t'],['模型 / 来源','m'],['结果','r'],['步骤均速 / 耗时','speed'],['非缓存输入','input'],['缓存读取','c'],['命中率','hit'],['输出','o'],['工具','tc'],['费用','fee']];
+  const body=shown.slice(page*25,page*25+25).map(v=>{
+    const ok=v.r==='usage', spd=sortVal(v,'speed'), title=timeStr(v.t), rk=v.t+'_'+v.m+'_'+v.sid+'_'+v._index, chosen=rk===expanded;
+    const meta=[displayThread(v),v.s,v.e,v.src,labelProject(v)].filter(Boolean).join(' · ');
+    const badge=(v.cmp==='explicit'?' <span class="tag ok">压缩</span>':v.cmp==='suspected'?' <span class="tag warn">疑似压缩</span>':'')+(v.rm&&route(v)!=='匹配'?' <span class="tag warn">'+route(v)+'</span>':'');
+    const resTxt=v.status==='error'?dot('错误','red'):['record','recorded'].includes(v.status)?dot('仅记录','blue'):ok?dot('已返回','green'):v.r==='stop'?dot('中断','gold'):v.r==='rate_limit'?dot('限额','red'):v.r==='retry'?dot('重试','gold'):dot('错误','red');
+    let line='<tr class="'+(chosen?'hover':'')+'" data-row="'+esc(rk)+'"><td class="muted left"><span class="dateExtra">'+title.slice(0,5)+'</span>'+title.slice(5)+'</td><td class="left"><div class="cellTrunc">'+shortModel(v.m)+badge+'</div><small class="cellTrunc" data-tip="'+esc(meta)+'">'+esc(meta)+'</small></td><td class="left">'+resTxt+'</td><td>'+(ok&&spd>=0?spd.toFixed(1)+' t/s':'—')+'<small>'+(v.d>0?v.d.toFixed(1)+' s':'—')+(v.tt==null?'':' · 首字 '+v.tt.toFixed(2)+' s')+'</small></td><td>'+(ok?fmt(v.i-v.c):'—')+'</td><td>'+(ok?fmt(v.c):'—')+'</td><td class="'+(v.i&&v.c/v.i>=.8?'green':'muted')+'">'+pct(v.c/v.i)+'</td><td>'+(ok?fmt(v.o):'—')+'</td><td>'+num(v.tc||0)+'</td><td>'+cost(localFee(v))+'</td></tr>';
+    if(chosen){
+      const dItems=ok?[
+        '流式速度 '+(reliableStream(v)?((v.o-v.a)/v.streamSeconds).toFixed(1)+' t/s':'未知'),'输入总量 '+num(v.i),'缓存读取 '+num(v.c),'缓存写入 '+num(v.w),'输出 '+num(v.o),'含推理 '+num(v.a),
+        '上下文窗口 '+(v.cw?num(v.cw):'未知'),'匿名会话 '+esc(v.sid||'—'),'轮次 '+esc(v.tid||'—'),
+        '返回模型 '+esc(v.rm||'未知')+' · '+route(v),'依据 '+({direct:'本条记录',id:'ID 匹配',nearby:'两秒内邻近事件'}[v.evidence]||'无'),'请求 '+esc(v.rid||'未知'),data.pricingMode==='saved'?'当日报价 '+esc(v.sver||'当前价')+(v.sfb?'（价格回退）':''):'当前报价',
+        data.currency==='USD'?'美元计价':('汇率 '+effectiveRate(v).toFixed(5)+(data.pricingMode==='saved'?(v.fxs?.[data.currency]?'（当日保存）':'（当前汇率回退）'):'')),
+        v.fee!=null?'$'+v.fee.toFixed(6)+' / '+money(localFee(v),6):'缺少对应单价'
+      ]:['事件类型：'+esc(v.r),'匿名会话：'+esc(v.sid||'—'),'耗时：'+(v.d>0?v.d.toFixed(2)+'s':'—')];
+      dItems.push(esc(v.prod)+' · '+esc(v.dev||'本机'),'请求 ID 依据 '+(proof[v.ridEvidence]||'未知'),'首字 '+(v.tt==null?'未知':v.tt.toFixed(2)+'s')+(v.prod==='agy'?'（原始请求）':''),'重试 '+(v.retries??'未知'));
+      if(displayThread(v))dItems.unshift('会话 '+esc(displayThread(v)),'项目 '+esc(labelProject(v)));
+      line+='<tr class="detail"><td colspan="10">'+dItems.map(x=>'<span>'+x+'</span>').join('')+'</td></tr>';
+    }
+    return line;
+  }).join('');
+
+  const chips=[
+    focusSlice?'<button class="border" data-cmd="clearSlice">'+focusSlice.split(',').map(t=>shortTime(+t)).join(' – ')+' ×</button>':'',
+    sessionFilter?'<button class="border" data-cmd="clearSess">会话 '+esc(filteredTitle())+' ×</button>':'',
+    projectFilter?'<button class="border" data-cmd="clearProj">项目 '+esc(projectFilter)+' ×</button>':''
+  ].filter(Boolean).join(' ');
+
+  const exportBar='<div class="box"><div class="row wrap"><div><h3>脱敏导出（项目列可含目录名，默认关闭。无正文、完整路径、账号和原始 ID）</h3><small>全部匹配页共 '+num(shown.length)+' 条 · '+esc(data.currency)+' · CSV 自动防御公式注入</small></div><div class="actions"><button class="border" data-export="csv">导出 CSV</button><button class="border" data-export="json">导出 JSON</button><button class="border" data-export="markdown">导出 Markdown</button></div></div><div class="chkGroup" style="margin-top:8px">'+exportColList.map(([k,lbl])=>'<label><input type="checkbox" data-expcol="'+k+'" '+(selectedExportCols.includes(k)?'checked':'')+'>'+esc(lbl)+'</label>').join('')+'</div></div>';
+
+  return counts(shown)+'<div class="row wrap">'+tabs('kind',['全部','未定价','中断','错误','限额','压缩','重试','无额度池','缓存 <40%','慢响应','返回名变化'],kind)+'<div class="actions">'+chips+'<span class="muted">共 '+num(shown.length)+' 条</span></div></div>'+
+    '<div class="box table"><div class="scroll"><table><thead><tr>'+cols.map(([text,k],i)=>'<th class="'+(i<3?'left':'')+'" data-sort="'+k+'">'+text+(sort===k?dir===-1?' ↓':' ↑':'')+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>'+(shown.length?'':'<div class="empty">这个范围内没有匹配的记录</div>')+'</div><div class="row pager"><span>每页 25 条 · 刷新保持展开与滚动位置</span><div class="actions"><button data-cmd="prev" class="border" '+(page===0?'disabled':'')+'>上一页</button>'+num(page+1)+' / '+num(pages)+'<button data-cmd="next" class="border" '+(page>=pages-1?'disabled':'')+'>下一页</button></div></div></div>'+
+    '<div class="info">步骤均速含推理、工具及等待。慢响应指首字 ≥5 秒或步骤 ≥30 秒。弱关联不计为跨模型。</div>'+exportBar;
+}
+
+// ==================== TAB 4: PRICES, OVERRIDES, BUDGET, SYNC & DIAGNOSTICS ====================
+function renderPrices(){
+  const g=data.market, q=g.quote, tables=g.catalog.tables||{}, ov=g.catalog.overrides||{customTables:{},aliases:{}};
+  const modes=['Standard','Fast','Ultrafast','Batch','Flex'].filter(x=>tables[x]);if(!modes.includes(tier))tier=modes[0]||'Standard';
+  const values=tables[tier]||{}, customT=ov.customTables?.[tier]||{};
+  const usedModels=[...new Set(rows.map(x=>x.m))];
+  const keys=[...new Set([...usedModels,...Object.keys(customT),...Object.keys(ov.aliases||{}),...Object.keys(values).sort()])];
+  const rate=data.currencyRate||1, sym=data.currencySymbol||'$';
+  const list=keys.map(m=>{
+    const aliasTo=ov.aliases?.[m];
+    const p=customT[m]||values[aliasTo||m]||[];
+    const off=longCtx&&p.length===10?5:0;
+    const tags=(usedModels.includes(m)?' <span class="tag">已使用</span>':'')+(customT[m]?' <span class="tag warn">自定义</span>':'')+(aliasTo?' <span class="tag">别名→'+esc(aliasTo)+'</span>':'');
+    return '<tr><td class="left">'+esc(m)+tags+'</td>'+[0,2,3,4,1].map(x=>'<td>'+(p[x+off]>=0?sym+(p[x+off]*rate).toFixed(5):'—')+'</td>').join('')+'</tr>';
+  }).join('');
+
+  const diag=data.diagnostics||{};
+  const bc=data.budgetConfig||{dailyBudgetUsd:0,monthlyBudgetUsd:0};
+
+  return sourcesPanel()+marketPanel(g,q)+'<div class="split">'+
+    '<div class="box col"><div class="row"><h2>汇率与计价模式</h2><span class="tag">'+(data.manual?'手动':g.fxError?'离线回退':'自动 · 每 10 分钟')+'</span></div><div class="quote">1 USD = '+data.fx.toFixed(5)+' CNY</div><div class="info">当前显示币种：'+esc(data.currency)+'（1 USD = '+rate.toFixed(4)+' '+esc(data.currency)+'）<br>来源 '+esc(q.source||'手动备用')+' · 报价时间 '+timeStr(q.stamp)+' · 最近同步 '+timeStr(q.checked)+'</div><div class="row"><small>历史费用口径</small>'+tabs('pricingMode',['按当前价重算','按每日保存报价'],data.pricingMode==='saved'?1:0)+'</div><div class="info">按本地日期保存首次价目表和各币种首个可用汇率，最多 120 天。缺失时使用当前值，预算以美元计算。</div></div>'+
+    '<div class="box col"><div class="row"><h2>OpenAI 模型价目表</h2><span class="tag">'+(g.pricingError?'离线回退':'自动 · 每小时')+'</span></div><div class="quote">'+Object.keys(tables.Standard||{}).length+' 个标准价模型</div><div class="info">版本 '+(g.catalog.checked?'OpenAI 官方 API 价目表':'内置价格表 · 2026-12-19')+'<br>最近同步 '+timeStr(g.catalog.checked)+'<br>272,000 Token 以内用短价，272,001 起用长价；推理已含在输出内，绝不重复计费。</div></div>'+
+    '</div>'+
+    pricingChanges()+
+    '<div class="box col"><div class="row"><h2>自定义单价与模型别名覆盖</h2><button class="danger" data-cmd="clearOverrides">清除全部覆盖</button></div>'+
+    '<div class="formGrid"><div class="field">模型名<input id="cpModel" type="text" placeholder="如 codex-auto-review"></div><div class="field">档位<select id="cpTier"><option>Standard</option><option>Fast</option><option>Batch</option><option>Flex</option><option>Ultrafast</option></select></div><div class="field">输入 $/1M<input id="cpIn" type="number" step="0.01" value="2"></div><div class="field">缓存读 $/1M<input id="cpRd" type="number" step="0.01" value="0.2"></div><div class="field">输出 $/1M<input id="cpOut" type="number" step="0.01" value="10"></div><button class="primary" data-cmd="saveCustomPrice">保存单价</button></div><div class="info" id="preview">填写模型和单价后显示预估影响。以美元计价。</div>'+
+    '<div class="formGrid"><div class="field">模型别名<input id="alFrom" type="text" placeholder="自定义模型名"></div><div class="field">映射到已有模型<input id="alTo" type="text" placeholder="如 gpt-6.3-astra"></div><button class="border" data-cmd="saveAlias">设置别名</button></div></div>'+
+    '<div class="row wrap">'+tabs('tier',modes,modes.indexOf(tier))+tabs('long',['短上下文 (≤272,000)','长上下文 (≥272,001)'],longCtx)+'</div>'+
+    '<div class="box table"><div class="scroll"><table><thead><tr><th class="left">模型 · 每百万 Token（'+esc(data.currency)+'）</th><th>输入</th><th>缓存读取</th><th>写入 30 分钟</th><th>写入 12 小时</th><th>输出</th></tr></thead><tbody>'+list+'</tbody></table></div></div>'+
+    '<div class="split">'+
+    '<div class="box col"><h2>API 等价费用预算（USD）</h2><small>仅作费用参考提醒，不代表账号官方限额</small><div class="formGrid"><div class="field">日预算 ($)<input id="bgDay" type="number" step="1" min="0" value="'+bc.dailyBudgetUsd+'"></div><div class="field">月预算 ($)<input id="bgMon" type="number" step="5" min="0" value="'+bc.monthlyBudgetUsd+'"></div><button class="primary" data-cmd="saveBudget">保存预算</button></div></div>'+
+    '<div class="box col"><h2>多设备脱敏汇总</h2><small>本机匿名设备键：<b>'+esc(data.deviceKey||'—')+'</b> · 已导入跨设备记录：<b>'+num(data.importedCount||0)+'</b> 条</small><div class="actions wrap"><button class="border" data-cmd="exportBundle">导出脱敏统计包</button><button class="border" data-cmd="importBundle">导入其他设备统计包</button><button class="danger" data-cmd="clearSync">清空导入缓存并停用</button></div><div class="info">仅包含去重匿名统计事件，绝不导出对话正文、凭据或完整日志。</div></div>'+
+    '</div>'+
+    budgetProjects()+
+    '<div class="box col"><div class="row wrap"><h2>维护与健康诊断</h2><div class="actions"><button class="border" data-cmd="testNotification">发送模拟通知</button><button class="border" data-cmd="exportDiagnostics">导出脱敏诊断包</button></div></div>'+
+    '<div class="cards4">'+
+    '<div><small>数据新鲜度</small><div><b>'+(diag.dataFreshnessSeconds!=null?Math.round(diag.dataFreshnessSeconds)+' 秒前':'暂无记录')+'</b></div></div>'+
+    '<div><small>可读文件 / 解析失败</small><div><b>'+num(diag.readableFiles)+' / <span class="'+(diag.parseErrors?'gold':'green')+'">'+num(diag.parseErrors)+'</span></b></div></div>'+
+    '<div><small>价目表覆盖率</small><div><b>'+(diag.pricingCoveragePercent??100)+'%</b>（'+num(diag.pricedRecords)+'/'+num(diag.totalUsageRecords)+'）</div></div>'+
+    '<div><small>报价与通知状态</small><div>'+(diag.pricingStale||diag.fxStale?'<span class="gold">部分报价过期</span>':'<span class="green">报价正常</span>')+' · '+(diag.notificationsDenied?'<span class="gold">通知被拒</span>':diag.notificationsEnabled?'<span class="green">提醒已开</span>':'<span class="muted">提醒关闭</span>')+'</div></div>'+
+    '</div></div>';
+}
+
+// ==================== MASTER RENDER ====================
+function applyTheme(){
+  if(!data)return;
+  document.documentElement.setAttribute('data-theme',data.theme||'dark');
+  document.documentElement.setAttribute('data-reduce-motion',data.reduceMotion?'1':'0');
+}
+function render(){
+  if(!data)return;
+  applyTheme();
+  const scrollY=window.scrollY;
+  const opened=new Set(Array.from(document.querySelectorAll('details[open]')).map(n=>n.dataset.tree).filter(Boolean));
+  const editing=document.activeElement, field=editing?.id, caret=editing?.selectionStart;
+  const draft=new Map();
+  if($('main').dataset.tab===String(tabIndex)){
+    for(const input of document.querySelectorAll('#main input[data-edited],#main select[data-edited]')){
+      if(input.id)draft.set(input.id,input.value);
+    }
+  }
+  const offsets=Array.from(document.querySelectorAll('#main .scroll'),el=>[el.scrollLeft,el.scrollTop]);
+  const g=data.market, quote=g.quote;
+  const curTheme=data.theme||'dark';
+  const themeBtn='<button class="border iconBtn" data-cmd="cycleTheme" data-tip="切换主题（当前：'+(curTheme==='light'?'浅色':curTheme==='dark'?'深色':'跟随系统')+'）">'+(curTheme==='light'?ICO.sun:curTheme==='dark'?ICO.moon:ICO.sys)+'</button>';
+  $('nav').innerHTML=tabNames.map((n,i)=>'<button data-key="tab" data-i="'+i+'" class="'+(i===tabIndex?'on':'')+'">'+n+'</button>').join('');
+  const curSel='<select id="curSelect" aria-label="币种">'+['USD','CNY','EUR','JPY','GBP','HKD'].map(c=>'<option value="'+c+'" '+(c===data.currency?'selected':'')+'>'+c+'</option>').join('')+'</select>';
+  $('controls').innerHTML='<button class="rate" data-key="tab" data-i="4" data-tip="'+esc((data.manual?'手动汇率':quote.source||'备用汇率')+' · '+timeStr(quote.stamp))+'">USD/CNY '+data.fx.toFixed(4)+'</button>'+curSel+themeBtn+'<button class="border iconBtn" data-cmd="refresh" '+(g.loading?'disabled':'')+'>'+ICO.refresh+(g.loading?'同步中…':'刷新')+'</button>';
+
+  const [start,end]=getSpan();
+  filterKeys=Object.keys(dims).filter(k=>dims[k]);
+  const a=rows.filter(r=>inScope(r,start,end));
+  const modelChoices='<select id="models" aria-label="模型筛选"><option value="">全部模型</option>'+[...new Set(rows.map(r=>r.m))].map(m=>'<option value="'+esc(m)+'" '+(m===model?'selected':'')+'>'+esc(m)+'</option>').join('')+'</select>';
+  const srcChoices='<select id="sources" aria-label="来源筛选"><option value="">全部来源</option>'+[...new Set(rows.map(r=>r.src))].map(s=>opt(s,s,sourceFilter)).join('')+'</select>';
+  const customDates=period===5?'<input type="date" id="cStart" value="'+esc(customStart||dayStr(start))+'"><span class="muted">–</span><input type="date" id="cEnd" value="'+esc(customEnd||dayStr(end-1))+'">':'';
+
+  const showFilters=[0,2,3,5].includes(tabIndex);
+  const header='<div class="row wrap"><div class="titleline"><h1>'+tabNames[tabIndex]+'</h1><span class="muted dateExtra">'+(tabIndex===4?'公开报价与运维':tabIndex===1?'官方限额快照':loadingCycle()&&!quotaPeriodRange()?'周期待确认':tinyDay(start)+' – '+tinyDay(end-1))+'</span></div>'+(showFilters?'<div class="actions wrap">'+srcChoices+modelChoices+tabs('period',periods,period)+customDates+'</div>':'<small>按本机时区显示</small>')+'</div>';
+  const warnings=[g.fxError?'汇率同步失败，沿用可用汇率':'',g.pricingError?'价目表同步失败，沿用缓存或内置价':'',data.errors?data.errors+' 处日志读取失败':'',data.manual&&data.currency==='CNY'?'当前使用手动汇率':''].filter(Boolean);
+
+  if(!(data.manual&&data.currency==='CNY')&&data.currency!=='USD'){
+    if(data.currency!=='CNY'&&!quote.rates?.[data.currency]||data.currency==='CNY'&&!quote.rate)warnings.push('缺少对应实时汇率，使用备用值');
+    else if(!(quote.stamps?.[data.currency]??quote.stamp)||data.now-(quote.stamps?.[data.currency]??quote.stamp)>86400)warnings.push('汇率已超过 24 小时，请核对报价时间');
+  }
+  if(data.pricingMode==='saved'&&[0,2,3,5].includes(tabIndex)){
+    const missing=a.filter(r=>r.fee!=null&&(r.sfb||(data.currency!=='USD'&&!r.fxs?.[data.currency]))).length;
+    if(missing)warnings.push('当前日期、模型及来源范围内有 '+num(missing)+' 条缺少当日报价或汇率，已使用当前值');
+  }
+  let body='';
+  if(showFilters&&loadingCycle()&&!quotaPeriodRange()){
+    displayedIndices=[];
+    body='<div class="box col"><h2>暂无可用的周期数据</h2><small>可切换到按日期统计，或选择有快照的额度池。</small></div>';
+  }else if(tabIndex===0)body=renderOverview(a,start,end);
+  else if(tabIndex===1)body=renderQuota();
+  else if(tabIndex===2)body=renderDiagnostics(a,start,end);
+  else if(tabIndex===3)body=renderDetails(a,start,end);
+  else if(tabIndex===5)body=renderTasks(a);
+  else body=renderPrices();
+
+  $('main').innerHTML=header+(showFilters?filters(start,end):'')+(warnings.length?'<div class="banner warn">'+warnings.join(' · ')+'</div>':'')+body;
+  $('main').dataset.tab=String(tabIndex);
+  for(const el of document.querySelectorAll('details[data-tree]'))if(opened.has(el.dataset.tree))el.open=true;
+  for(const [k,v] of draft)if($(k)){$(k).value=v;$(k).dataset.edited='1'}
+  if(tabIndex===4&&draft.size)updatePreview();
+  if(field&&$(field)&&editing?.tagName==='INPUT'){
+    $(field).focus({preventScroll:true});
+    if(caret!=null)$(field).setSelectionRange(caret,caret);
+  }
+  document.querySelectorAll('#main .scroll').forEach((el,i)=>{if(offsets[i])el.scrollTo(...offsets[i])});
+  window.scrollTo(0,scrollY);
+}
+
+window.receiveSettings=settings=>{if(data){
+  const renamed=settings.localNames&&JSON.stringify(settings.localNames)!==JSON.stringify(data.localNames);
+  Object.assign(data,settings);
+  if(renamed){indexData();$('tip').hidden=true}
+  render();
+}};
+window.receive=p=>{
+  if(p.baseGeneration!=null){
+    if(!data||p.baseGeneration!==data.generation||p.start+p.remove>rows.length){send("reloadAll");return}
+    p.entries=rows.slice(0,p.start).concat(p.entries,rows.slice(p.start+p.remove));
+    p.quota??=data.quota;p.reviews??=data.reviews;
+  }
+  data=p;rows=p.entries||[];indexData();render();$('tip').hidden=true};
+window.receiveTick=meta=>{
+  if(!data)return;
+  const oldNow=data.now;
+  if(meta.quota){data.quota=meta.quota;data.reviews=meta.reviews}data.now=meta.now;data.etaByKey=meta.etaByKey;
+  if(tabIndex===1){
+    let refresh=!!meta.quota;
+    document.querySelectorAll('[data-reset]').forEach(el=>{
+      const r=+el.dataset.reset;el.textContent=fmtCD(Math.max(0,r-meta.now));if(meta.now>=r)refresh=true;
+    });
+    document.querySelectorAll('[data-age]').forEach(el=>{
+      const t=+el.dataset.age;el.textContent=fmtDur(Math.max(0,meta.now-t));
+      for(const age of [300,900,3600])if(oldNow-t<=age&&meta.now-t>age)refresh=true;
+    });
+    if(refresh)render();
+  }else if(meta.quota&&loadingCycle()&&tabIndex!==4)render();
+};
+window.navigateTo=(tab,win)=>{
+  if(typeof tab==='number')tabIndex=tab;
+  if(win)quotaPeriod=win;
+  render();window.scrollTo(0,0);
+};
+
+document.addEventListener('keydown',ev=>{if(ev.target.id==='findRows'&&ev.key==='Enter'){keyword=ev.target.value.trim();page=taskPage=0;render()}});
+document.addEventListener('input',ev=>{
+  if(['findRows','cpModel','cpTier','cpIn','cpOut','cpRd','alFrom','alTo','bgDay','bgMon','ccWin','ccHi','ccLo','ccMin','projectLimit','limitUsd'].includes(ev.target.id))ev.target.dataset.edited='1';
+  if(['cpModel','cpTier','cpIn','cpOut','cpRd'].includes(ev.target.id))updatePreview()});
+document.addEventListener('change',ev=>{
+  const id=ev.target.id;
+  if(ev.target.dataset.dim){dims[ev.target.dataset.dim]=ev.target.value;page=taskPage=0;render();return}
+  if(id==='cyclePick'){drill=null;period=+ev.target.value<0?3:+ev.target.value;page=taskPage=0;focusSlice='';savePrefs();render()}
+  else if(id==='comparison'){compareElapsed=ev.target.value==='same';render()}
+  else if(id==='ctxSession'){contextSession=ev.target.value;render()}
+  else if(id==='projectPick'){projKey=ev.target.value;projectFilter='';page=taskPage=0;render()}
+  else if(id==='projectLimit'){$('limitUsd').value=data.budgetConfig?.projectLimits?.[ev.target.value]||0}
+  else if(id==='models'){model=ev.target.value;page=0;focusSlice='';savePrefs();render()}
+  else if(id==='sources'){sourceFilter=ev.target.value;page=0;focusSlice='';savePrefs();render()}
+  else if(id==='curSelect'){send({action:'setCurrency',value:ev.target.value})}
+  else if(id==='poolSelect'){traceRange=[];page=taskPage=0;send({action:'selectPool',poolKey:ev.target.value})}
+  else if(id==='cStart'){customStart=ev.target.value;render()}
+  else if(id==='cEnd'){customEnd=ev.target.value;render()}
+  else if(ev.target.dataset.expcol){
+    const k=ev.target.dataset.expcol;
+    if(ev.target.checked){if(!selectedExportCols.includes(k))selectedExportCols.push(k)}
+    else selectedExportCols=selectedExportCols.filter(x=>x!==k);
+    savePrefs();
+  }
+});
+
+document.addEventListener('click',ev=>{
+  const chart=ev.target.closest('.quotaLine');
+  if(chart){
+    const hit=nearestSample(ev,chart);
+    if(hit){traceRange=traceRange.length===1&&traceRange[0]!==hit.t?[traceRange[0],hit.t]:[hit.t];$('tip').hidden=true;render()}
+    return;
+  }
+  const el=ev.target.closest('button,[data-sort],[data-row],[data-model],[data-slice],[data-sess],[data-proj],[data-export],[data-turn]');
+  if(!el||el.disabled)return;
+  const d=el.dataset, i=Number(d.i); let scrollTop=false;
+  if(d.manage){send({action:'manage',cmd:d.manage,key:d.id});return}
+  if(d.proof){dims[d.proof]=d.value;kind=page=0;tabIndex=3;scrollTop=true}
+  if(d.cmd==='endDrill')drill=null;
+  if(d.cmd==='traceRows'){
+    const [lo,hi]=[...traceRange].sort((a,b)=>a-b),p=activePool();
+    drill={lo,hi,pool:p.poolKey,name:displayPool(p)};
+    for(const k in dims)dims[k]='';
+    keyword=turnFilter=projKey=sessionScope=sessionFilter=projectFilter=focusSlice=sourceFilter='';
+    tabIndex=3;period=3;kind=page=0;scrollTop=true;
+  }
+  if(d.cmd==='chartSpan')fullCycle=!fullCycle;
+  if(d.turn){turnFilter=d.turn;tabIndex=3;kind=page=0;scrollTop=true}
+  if(d.taskpage){taskPage+=Number(d.taskpage);scrollTop=true}
+  if(d.cmd==='clearTrace')traceRange=[];
+  if(d.cmd==='work')workEnabled=!workEnabled;
+  if(d.cmd==='monitor'){send('monitor');return}
+  if(d.cmd==='search'){keyword=$('findRows').value.trim();page=taskPage=0}
+  if(d.cmd==='resetFilters'){drill=null;for(const k in dims)dims[k]='';delete $('findRows').dataset.edited;keyword=turnFilter=projKey=sessionScope=sessionFilter=projectFilter=focusSlice=model=sourceFilter='';kind=page=taskPage=0;period=3;savePrefs()}
+  if(d.cmd==='limit'){
+    delete $('projectLimit').dataset.edited;delete $('limitUsd').dataset.edited;
+    const input=$('limitUsd');if(!input.value||!input.checkValidity()){input.reportValidity();return}
+    send({action:'projectBudget',key:$('projectLimit').value,usd:Number(input.value)});return
+  }
+  if(d.missing!=null){
+    const r=missingPrices[+d.missing][0];$('cpModel').value=r.m;
+    if(!Array.from($('cpTier').options).some(o=>o.value===r.s))$('cpTier').add(new Option(r.s,r.s));
+    $('cpTier').value=r.s;for(const id of ['cpIn','cpRd','cpOut'])$(id).value='';
+    for(const id of ['cpModel','cpTier','cpIn','cpRd','cpOut'])$(id).dataset.edited='1';
+    $('cpIn').focus();updatePreview();return;
+  }
+  if(['limit','saveBudget','saveAlias','saveCacheCfg','saveCustomPrice'].includes(d.cmd)){
+    const affected={limit:['projectLimit','limitUsd'],saveBudget:['bgDay','bgMon'],saveAlias:['alFrom','alTo'],saveCacheCfg:['ccWin','ccHi','ccLo','ccMin'],saveCustomPrice:['cpModel','cpTier','cpIn','cpRd','cpOut']};
+    for(const id of affected[d.cmd])if($(id))delete $(id).dataset.edited;
+  }
+  if(d.cmd==='refresh'){send('refresh');return}
+  if(d.cmd==='cycleTheme'){
+    const order=['dark','light','system'];
+    const next=order[(order.indexOf(data?.theme||'dark')+1)%order.length];
+    send({action:'setTheme',value:next});return;
+  }
+  if(d.cmd==='clearOverrides'){send('clearOverrides');return}
+  if(d.cmd==='clearQuotaHistory'){send('clearQuotaHistory');return}
+  if(d.cmd==='testNotification'){send('testNotification');return}
+  if(d.cmd==='exportBundle'){send('exportBundle');return}
+  if(d.cmd==='importBundle'){send('importBundle');return}
+  if(d.cmd==='clearSync'){send('clearSync');return}
+  if(d.cmd==='exportDiagnostics'){send('exportDiagnostics');return}
+  if(d.cmd==='saveCustomPrice'){
+    const p=pricePreview();if(!p){updatePreview();return}
+    send({action:'setCustomPrice',model:p.m,tier:p.tier,input:p.input,cached:p.cached,output:p.output});return;
+  }
+  if(d.cmd==='saveAlias'){
+    send({action:'setAlias',from:$('alFrom')?.value||'',to:$('alTo')?.value||''});return;
+  }
+  if(d.cmd==='saveBudget'){
+    send({action:'setBudget',daily:Number($('bgDay')?.value||0),monthly:Number($('bgMon')?.value||0)});return;
+  }
+  if(d.cmd==='saveCacheCfg'){
+    send({action:'setCacheConfig',windowMinutes:Number($('ccWin')?.value||5),highPct:Number($('ccHi')?.value||80),lowPct:Number($('ccLo')?.value||40),minInput:Number($('ccMin')?.value||4000)});return;
+  }
+  if(d.export){
+    send({action:'exportData',format:d.export,columns:selectedExportCols,indices:displayedIndices,
+          generation:data.generation,currency:data.currency,rate:data.currencyRate});return;
+  }
+  if(d.key==='pricingMode'){send({action:'setPricingMode',value:i===1?'saved':'current'});return}
+  if(d.key==='tab'){if(i!==3)turnFilter='';tabIndex=i;page=taskPage=0;kind=0;scrollTop=true}
+  if(d.key==='period'){drill=null;turnFilter='';period=i;page=0;focusSlice='';savePrefs()}
+  if(d.key==='heat'){heat=i;savePrefs()}
+  if(d.key==='kind'){kind=i;page=0}
+  if(d.key==='tier'){tier=el.textContent}
+  if(d.key==='long'){longCtx=i}
+  if(d.key==='sessSort'){sessSort=['usd','out','dur'][i]||'usd'}
+  if(d.key==='quotaPeriod'){
+    traceRange=[];
+    const qs=data.quota||{}, pool=qs.pools?.[qs.activePoolKey]||Object.values(qs.pools||{})[0];
+    const wins=[];if(pool?.windows?.['5h'])wins.push('5h');if(pool?.windows?.['7d'])wins.push('7d');
+    for(const k of Object.keys(pool?.windows||{}))if(k!=='5h'&&k!=='7d')wins.push(k);
+    quotaPeriod=wins[i]||'5h';savePrefs();
+  }
+  if(d.model){model=d.model;page=0;savePrefs()}
+  if(d.slice){focusSlice=d.slice;tabIndex=3;page=0;kind=0;if(d.m)model=d.m;scrollTop=true}
+  if(d.sess){sessionScope=d.scope||'';sessionFilter=d.sess;kind=0;tabIndex=3;page=0;scrollTop=true}
+  if(d.proj!==undefined){projKey=d.proj;kind=0;tabIndex=3;page=0;scrollTop=true}
+  if(d.sort){dir=sort===d.sort?-dir:-1;sort=d.sort;page=0;savePrefs()}
+  if(d.row){expanded=d.row===expanded?'':d.row}
+  if(d.cmd==='prev')page--;
+  if(d.cmd==='next')page++;
+  if(d.cmd==='clearSlice'){focusSlice='';page=0}
+  if(d.cmd==='clearSess'){sessionScope=sessionFilter='';page=0}
+  if(d.cmd==='clearProj'){projectFilter='';page=0}
+  $('tip').hidden=true;render();
+  if(scrollTop)window.scrollTo(0,0);
+});
+
+function placeTip(e,tip){
+  const w=tip.offsetWidth,h=tip.offsetHeight;
+  tip.style.left=Math.max(8,e.clientX+16+w>innerWidth?e.clientX-w-14:e.clientX+14)+'px';
+  tip.style.top=Math.max(8,e.clientY+h+24>innerHeight?e.clientY-h-12:e.clientY+14)+'px';
+}
+document.addEventListener('mousemove',e=>{
+  const chart=e.target.closest('.quotaLine');
+  if(chart){showSample(e,chart);return}
+  document.querySelector('.probe[visibility="visible"]')?.setAttribute('visibility','hidden');
+  const el=e.target.closest('[data-tip]'),tip=$('tip');
+  tip.hidden=!el;
+  if(el){tip.textContent=el.dataset.tip;placeTip(e,tip)}
+});
+document.addEventListener('mouseleave',()=>{$('tip').hidden=true;document.querySelector('.probe')?.setAttribute('visibility','hidden')});
+document.addEventListener('scroll',()=>$('tip').hidden=true);
+</script></html>
