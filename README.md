@@ -9,9 +9,32 @@
 </p>
 <p align="center"><sub>以上预览均由应用使用合成数据生成。</sub></p>
 
-## 快速开始
+## 下载安装
 
-当前版本为 **2.3.0**，提供源码构建。需要 Apple 芯片 Mac、macOS 15 或更高版本、Xcode Command Line Tools 和 Homebrew。已在 Swift 6.2.3 环境验证。查看真实用量还需要本机存在 Codex 会话记录。
+[**下载 TokenPulse 2.3.0 · Apple 芯片版（ZIP）**](https://github.com/Maxwell-777/TokenPulse/releases/download/v2.3.0/TokenPulse-2.3.0-arm64.zip)　·　[SHA-256 校验文件](https://github.com/Maxwell-777/TokenPulse/releases/download/v2.3.0/SHA256SUMS.txt)
+
+适用于搭载 Apple 芯片的 Mac，系统要求为 macOS 15 或更高版本。使用预编译版无需安装 Homebrew 或开发工具。
+
+1. 下载 \`TokenPulse-2.3.0-arm64.zip\`，双击解压。
+2. 将 \`TokenPulse.app\` 拖到“应用程序”文件夹并打开。如果已运行旧版，请先从菜单栏退出。
+3. 点击菜单栏的波形图标。首次使用时，如果还没有本地 Codex 日志，面板会等待可用记录。
+
+**首次打开**　这个版本采用本机临时签名（ad hoc），未经 Apple 公证。macOS 可能无法验证开发者。请核对下载来源和校验值，参阅 [Apple 关于安全打开 Mac App 的说明](https://support.apple.com/zh-cn/102445)。若出现损坏或恶意软件警告，请停止安装。
+
+<details>
+<summary>如何校验下载文件</summary>
+
+将 ZIP 和校验文件保存在同一目录，在该目录的终端运行以下命令。若结果不是 \`OK\`，请勿安装。
+
+\`\`\`sh
+shasum -a 256 -c SHA256SUMS.txt
+\`\`\`
+
+</details>
+
+## 从源码构建
+
+需要 Xcode Command Line Tools 和 Homebrew，已在 Swift 6.2.3 环境验证。
 
 从仓库的 Releases 页面下载并解压 v2.3.0 的 Source code (zip)，在项目根目录运行以下命令。
 
