@@ -86,7 +86,7 @@ extension Insights {
                             let test = try! String(contentsOfFile:"tests/Features.js", encoding:.utf8)
                             self.web.evaluateJavaScript(test) { ok,err in
                                 guard ok as? Bool == true else { print("Web check failed",err as Any);exit(6) }
-                                print("[PASS] 2.3.3 budgets, prices, dates, elapsed time, privacy, live updates, filters and exports")
+                                print("[PASS] 2.3.4 full-cycle quota estimates, budgets, prices, dates, elapsed time, privacy, live updates, filters and exports")
                                 let previous=self.model.budgetConfig
                                 self.web.evaluateJavaScript("""
                                   send({action:'setBudget',daily:10000000001,monthly:160});
@@ -126,6 +126,62 @@ extension Insights {
         UserDefaults.standard.removePersistentDomain(forName:domain)
         exit(0)
     }
+    static func testQuotaPanel(_ m:Model) {
+        let time=1797681600.0
+        let store=QuotaStore(defaults:m.defaults,loadPersisted:false)
+        let original=QuotaParser.parseRateLimits(["limit_id":"codex",
+            "primary":["window_minutes":300,"used_percent":98,"resets_at":time-5],
+            "secondary":["window_minutes":10080,"used_percent":16,"resets_at":time+2000]],
+            sampledAt:time-30,accountKey:"demo")!
+        store.ingest([original],persist:false)
+        let pool=store.state.primaryPool!
+        func refresh(_ used:Double,account:String="demo",end:Double=time+17900,allowed:Bool=true,
+                     target:QuotaPoolSnapshot?=nil) -> QuotaEventSample? {
+            let bucket:Fields=["limitId":"codex",
+                "primary":["usedPercent":used,"windowDurationMins":300,"resetsAt":end],
+                "secondary":["usedPercent":0,"windowDurationMins":10080,"resetsAt":time+604790]]
+            let response:Fields=["accountId":account,"ordinaryUsageAllowed":allowed,"rateLimitsByLimitId":["codex":bucket]]
+            return CodexDisplayAccount.refreshedSample(response,for:target ?? pool,accountID:"demo",at:time)
+        }
+        precondition(refresh(0,account:"other")==nil && refresh(0,end:time)==nil && refresh(101)==nil)
+        precondition(refresh(23)?.windows.first?.remainingPercent==77)
+        precondition(refresh(0,allowed:false)?.windows.first?.pendingReset != nil)
+        var both=pool
+        both.windows["7d"]?.resetsAt=time-1
+        precondition(refresh(0,target:both)?.windows.count==2)
+        let fresh=refresh(0)!
+        precondition(fresh.windows.count==1)
+        store.ingest([fresh],persist:false)
+        let current=store.state.primaryPool!
+        precondition(current.fiveHour?.remainingPercent==100 && current.fiveHour?.status(at:time) == .normal)
+        precondition(current.weekly==pool.weekly && refresh(0,target:current)==nil)
+        func row(_ ago:Double,foreign:Bool=false,missing:Bool=false) -> Entry {
+            var u=Usage()
+            u.input=900;u.output=100;u.cached=500;u.usd=2;u.missing=missing ? 1000 : 0
+            var record=Record(when:Date(timeIntervalSince1970:time-ago),model:"demo",tier:"default",
+                              effort:"",duration:1,result:"usage",amount:u)
+            record.quotaPool=foreign ? "other" : pool.poolKey
+            return Entry(record)
+        }
+        let saved=m.snap,clock=m.now
+        defer {m.snap=saved;m.now=clock}
+        m.now=time
+        m.snap.entries=[row(-1),row(30),row(60,foreign:true),row(19000)]
+        var window=current.fiveHour!
+        precondition(m.capacity(window,pool:pool.poolKey).totalTokens==nil)
+        window.usedPercent=50;window.remainingPercent=50
+        precondition(m.capacity(window,pool:pool.poolKey).totalTokens==2000)
+        precondition(m.capacityLine(window,pool:pool.poolKey).text.contains("Token"))
+        let week=QuotaCapacity.estimate(current.weekly!,pool:pool.poolKey,entries:m.snap.entries,now:time,currency:.CNY,rate:7)
+        precondition(week.totalTokens==12500 && week.totalAmount==175)
+        m.snap.entries=[row(30,missing:true)]
+        let partial=m.capacity(window,pool:pool.poolKey)
+        precondition(partial.totalTokens==2000 && partial.totalAmount==nil)
+        m.now=time+17900
+        precondition(m.capacity(window,pool:pool.poolKey).totalTokens==nil)
+        print("[PASS] Verified 5h / 7d refresh, matching, stale responses, panel estimates, missing price and cache expiry")
+    }
+
     static func testNames(_ m:Model) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
@@ -181,6 +237,7 @@ extension Insights {
         precondition(item.button!.title.isEmpty && item.button!.imagePosition == .imageOnly && item.button!.image?.isTemplate == true)
         let m = Model(defaults: suite)
         if CommandLine.arguments[1]=="2000" {
+            testQuotaPanel(m)
             try! testNames(m)
             let feed=Feed(defaults:suite)
             feed.changed={m.market=$0}

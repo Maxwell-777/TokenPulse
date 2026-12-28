@@ -113,7 +113,38 @@ final class Model: ObservableObject {
         return labels
     }
     var scanStatus: ScanStatus?
-    @Published var snap = Snapshot()
+    private var capacityCache=[String:(window:QuotaWindowSnapshot,currency:CurrencyCode,rate:Double,value:QuotaCapacity)]()
+    @Published var snap = Snapshot() {didSet {capacityCache.removeAll()}}
+    func capacity(_ w:QuotaWindowSnapshot, pool:String) -> QuotaCapacity {
+        let key=pool+"|"+w.kindKey
+        if let hit=capacityCache[key],hit.window==w,hit.currency==currency,hit.rate==activeRate,
+           w.status(at:now) != .waitingReset,w.sampledAt<=now,hit.value.reason != "等待本轮采样" {
+            return hit.value
+        }
+        let value=QuotaCapacity.estimate(w,pool:pool,entries:snap.entries,now:now,currency:currency,rate:activeRate)
+        capacityCache[key]=(w,currency,activeRate,value)
+        return value
+    }
+
+    func capacityLine(_ w:QuotaWindowSnapshot, pool:String) -> (text:String,help:String) {
+        let q=capacity(w,pool:pool)
+        guard let n=q.totalTokens else {
+            let reason=q.reason ?? "数据不足"
+            return (reason,"满额估算 · "+reason)
+        }
+        let units:[(Int,String)] = numberStyle == .chinese
+            ? [(100_000_000,"亿"),(10_000,"万")] : [(1_000_000_000,"B"),(1_000_000,"M"),(1_000,"K")]
+        let amount=q.totalAmount.map {cashUsd($0,currency,1)} ?? "金额待补价"
+        var text=String(n)
+        if let (base,suffix)=units.first(where:{n >= $0.0}) {
+            let rounded=(Double(n)/Double(base)*100).rounded()/100
+            text=rounded.formatted(.number.precision(.fractionLength(0...2)))+suffix
+        }
+        let price=q.totalAmount == nil ? "已定价 \(q.priced) / \(q.count) 条，暂不推算金额" :
+            "API 等价费用 \(cashUsd(q.amount,currency,1)) ÷ \(formatPercent(w.usedPercent)) ≈ \(amount)"
+        let help="按本轮消耗推算 100% 额度\n\(q.tokens.formatted()) Token ÷ \(formatPercent(w.usedPercent)) ≈ \(n.formatted()) Token\n\(price)\n仅按本机同池全部模型估算，不代表官方限额或实际扣款。"
+        return ("\(text) Token · \(amount)",help)
+    }
     @Published var rate = Rate()
     @Published var ready = false
     @Published var now = Date().timeIntervalSince1970
@@ -312,6 +343,7 @@ struct QuotaRing: View {
     var now: Double
     var eta: Double?
     var compact: Bool
+    var capacity:(text:String,help:String)?=nil
     var onTap: () -> Void
 
     var status: QuotaStatus { window.status(at: now) }
@@ -344,6 +376,24 @@ struct QuotaRing: View {
         }
     }
 
+    private var spokenLabel:String {
+        var text=window.label+"额度，状态"+statusText
+        if status != .waitingReset {text+="，剩余"+formatPercent(window.remainingPercent)}
+        if let capacity {text+="，满额估算"+capacity.text}
+        return text
+    }
+    @ViewBuilder private var estimateRow:some View {
+        if let capacity {
+            HStack(spacing:5) {
+                Image(systemName:"square.3.layers.3d").foregroundStyle(Ink.muted)
+                Text("满额估算").foregroundStyle(Ink.muted)
+                Spacer(minLength:2)
+                Text(capacity.text).fontWeight(.semibold).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.85)
+            }.font(.caption2).help(capacity.help)
+        }
+    }
+
     var body: some View {
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 6) {
@@ -365,8 +415,8 @@ struct QuotaRing: View {
                     }.frame(width: 48, height: 48).fixedSize()
                     VStack(alignment: .leading, spacing: 2) {
                         if status == .waitingReset {
-                            Text("已到预计重置点").font(.caption.weight(.medium)).foregroundStyle(Ink.blue)
-                            Text("倒计时 00:00 · 等待确认").font(.caption2).foregroundStyle(Ink.muted)
+                            Text("已到重置点，等待核实").font(.caption.weight(.medium)).foregroundStyle(Ink.blue)
+                            Text("等待 Codex 返回最新额度").font(.caption2).foregroundStyle(Ink.muted)
                         } else {
                             Text("剩余 \(formatPercent(window.remainingPercent)) · 已用 \(formatPercent(window.usedPercent))")
                                 .font(.caption.weight(.medium)).monospacedDigit()
@@ -388,6 +438,7 @@ struct QuotaRing: View {
                         }
                     }
                 }
+                estimateRow
             }
             .padding(9)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -396,7 +447,7 @@ struct QuotaRing: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(window.label)额度，状态\(statusText)，剩余\(formatPercent(window.remainingPercent))")
+        .accessibilityLabel(Text(spokenLabel))
     }
 }
 
@@ -650,14 +701,14 @@ struct Dashboard: View {
                     QuotaRing(
                         window: w5, now: m.now,
                         eta: m.estimateExhaustion?(pool.poolKey, "5h", m.now),
-                        compact: m.compactPopover
+                        compact: m.compactPopover, capacity:m.capacityLine(w5,pool:pool.poolKey)
                     ) { m.show?(1, "5h") }
                 }
                 if let w7 = pool.weekly {
                     QuotaRing(
                         window: w7, now: m.now,
                         eta: m.estimateExhaustion?(pool.poolKey, "7d", m.now),
-                        compact: m.compactPopover
+                        compact: m.compactPopover, capacity:m.capacityLine(w7,pool:pool.poolKey)
                     ) { m.show?(1, "7d") }
                 }
                 ForEach(pool.otherWindows, id: \.kindKey) { wo in
@@ -872,6 +923,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let pop = NSPopover()
     var feed: Feed!
     var monitor: NSPanel?
+    private var checkingReset=false
+    private var lastResetCheck:(key:String,at:Double)?
+    private func refreshExpiredQuota(now:Double, visible:Bool) {
+        guard metadataRoot != nil,model.ready,model.sourceConfig.codexEnabled,!checkingReset,
+              let pool=model.activePool,pool.product=="codex",pool.accountConfirmed else {return}
+        let expired=[pool.fiveHour,pool.weekly].compactMap{$0}.filter{$0.status(at:now) == .waitingReset}
+        guard !expired.isEmpty else {return}
+        let key=pool.poolKey+expired.map{"|\($0.kindKey):\($0.resetsAt ?? 0)"}.joined()
+        if let last=lastResetCheck,last.key==key,now>=last.at {
+            guard visible,now-last.at>=120 else {return}
+        }
+        checkingReset=true
+        lastResetCheck=(key,now)
+        DispatchQueue.global(qos:.utility).async { [weak self] in
+            let sample=CodexDisplayAccount.readExpired(pool)
+            DispatchQueue.main.async {
+                guard let self else {return}
+                self.checkingReset=false
+                guard let sample,self.model.sourceConfig.codexEnabled,
+                      self.model.activePool?.poolKey==pool.poolKey else {return}
+                self.q.async {
+                    // Prefer logs that arrived during the request. Never replace a newer cycle.
+                    guard self.scanSources.codexEnabled,let current=self.quotaStore.state.primaryPool,
+                          current.poolKey==pool.poolKey else {return}
+                    var accepted=sample
+                    accepted.windows.removeAll { w in
+                        guard let latest=current.windows[w.kindKey] else {return true}
+                        return latest != pool.windows[w.kindKey] || latest.status(at:w.sampledAt) != .waitingReset
+                    }
+                    guard !accepted.windows.isEmpty else {return}
+                    let updates=self.quotaStore.ingest([accepted])
+                    let snapshot=self.ledger.snapshot(Date())
+                    DispatchQueue.main.async {
+                        let time=Date().timeIntervalSince1970
+                        _=self.alertEngine.processUpdates(updates,now:time,history:snapshot.quota.history)
+                        self.model.panelAlerts=self.alertEngine.panelAlerts
+                        self.model.now=time
+                        self.model.snap=snapshot
+                        self.refresh()
+                        self.details?.sync(forceFull:false)
+                    }
+                }
+            }
+        }
+    }
+
     private var metadataRoot: URL?
     private var lastNameCheck = Date.distantPast
     private var lastAccountCheck = Date.distantPast
@@ -1026,6 +1123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         uiTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             guard let self else { return }
             let now = Date().timeIntervalSince1970
+            self.refreshExpiredQuota(now:now,visible:self.pop.isShown || self.details != nil)
             let due = self.alertEngine.evaluateClock(self.model.snap.quota, now: now)
             if self.model.ready {
                 self.alertEngine.evaluateActivity(self.model.snap, budget: self.model.budgetConfig, now: now)
@@ -1117,7 +1215,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.showMonitor = { [weak self] in self?.openMonitor() }
         model.show = { [weak self] tab, win in self?.present(tab: tab, quotaWindow: win) }
         model.didClose = { [weak self] in self?.details = nil }
-        model.reload = { [weak self] in self?.feed.refresh(force: true) }
+        model.reload = { [weak self] in
+            self?.feed.refresh(force:true)
+            self?.refreshExpiredQuota(now:Date().timeIntervalSince1970,visible:true)
+        }
         model.onAlertConfigChanged = { [weak self] cfg in self?.alertEngine.config = cfg;self?.details?.syncSettings() }
         model.onEnableAlerts = { [weak self] on in
             guard let self else { return }
@@ -1330,6 +1431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if pop.isShown { pop.performClose(nil); return }
         guard let b = item.button else { return }
         model.now = Date().timeIntervalSince1970
+        refreshExpiredQuota(now:model.now,visible:true)
         NSApp.activate(ignoringOtherApps: true)
         pop.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
     }
@@ -1375,6 +1477,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var snap = Snapshot()
             snap.quota = store.state
             snap.quotaRevision = store.state.revision
+            var sampleRecord=Record(when:Date(timeIntervalSince1970:baseNow),model:"gpt-6.3-astra",tier:"Standard",effort:"",duration:1,result:"usage",amount:Usage(["input_tokens":7_400_000,"cached_input_tokens":7_200_000,"output_tokens":18_400], "gpt-6.3-astra","Standard"))
+            sampleRecord.quotaPool=snap.quota.activePoolKey
+            snap.entries=[Entry(sampleRecord)]
             snap.day = Usage(["input_tokens": 124_000, "cached_input_tokens": 96_000, "output_tokens": 18_400, "reasoning_output_tokens": 3_200], "gpt-6.3-astra", "default")
             snap.month = Usage(["input_tokens": 1_850_000, "cached_input_tokens": 1_420_000, "output_tokens": 265_000, "reasoning_output_tokens": 41_000], "gpt-6.3-astra", "default")
             snap.session = snap.day

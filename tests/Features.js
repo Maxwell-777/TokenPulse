@@ -16,6 +16,39 @@
   check(labelProject(rows[0])!==labelProject(rows[30]),'same project basename');
   check(route({...e,evidence:'direct',rm:e.m+'-2026-10-01'})==='同族变体'&&route({...e,rm:'other',evidence:'nearby'})==='弱关联'&&route({...e,rm:'other',evidence:'id'})==='疑似跨模型','routing evidence');
   w.resetsAt=now+600;w.sampledAt=now;w.usedPercent=80;w.remainingPercent=20;
+  // Same-pool, same-sample estimates across independent reset windows.
+  {
+    const five={...w,usedPercent:50,remainingPercent:50,sampledAt:now-20};
+    const week={...w,kindKey:'7d',label:'周限额',windowMinutes:10080,usedPercent:25,remainingPercent:75,sampledAt:now-10,resetsAt:now+500000};
+    const record={...e,prod:'codex',dev:null,i:900,c:600,o:100,a:25,w:0,t:now-20,fee:2,fxs:null};
+    const fixture=[record,{...record,m:'another',t:now-17400,fee:1},{...record,t:now-18000},{...record,t:now-10},{...record,t:now-5}];
+    const prev={rows,model,tabIndex,windows:pool.windows,currency:data.currency,currencyRate:data.currencyRate,currencySymbol:data.currencySymbol};
+    data.currency='USD';data.currencyRate=1;data.currencySymbol='$';
+    const x=fullQuotaEstimate(five,now,fixture),y=fullQuotaEstimate(week,now,fixture);
+    check(x.tokens===4000&&x.amount===6&&y.tokens===16000&&y.amount===28,'different cycle boundaries and snapshot cutoffs');
+    check(fullQuotaEstimate({...five,usedPercent:100},now,fixture).tokens===2000,'exhausted cycle');
+    check(fullQuotaEstimate({...five,usedPercent:12.5},now,fixture).amount===24,'fractional percentages');
+    for(const extra of [{usedPercent:0},{usedPercent:0.2},{resetsAt:null},{resetsAt:now},{sampledAt:now+1},{sampledAt:now-20000},{resetTimeAnomaly:true}]){
+      check(fullQuotaEstimate({...five,...extra},now,fixture).reason,'unreliable or expired snapshot');
+    }
+    check(fullQuotaEstimate(five,now,[{...record,r:'retry'}]).reason,'no matched usage');
+    check(fullQuotaEstimate(five,now,[{...record,fee:0}]).amount===0,'known zero price');
+    const partial=fullQuotaEstimate(five,now,[record,{...record,fee:null}]);
+    check(partial.amount===null&&partial.tokens===4000,'unknown price does not distort full cost');
+    check(fullQuotaLine({...five,kindKey:'custom'},now,fixture)==='','only supported windows');
+    data.currency='CNY';data.currencyRate=7;data.currencySymbol='¥';
+    check(fullQuotaEstimate(five,now,[{...record,fxs:{CNY:6.5}},record]).amount===54,'saved and current FX');
+    pool.windows={'5h':five,'7d':week};tabIndex=1;
+    rows=[...fixture,{...record,dev:'peer'},{...record,prod:'custom'},{...record,pool:'other'},{...record,pool:null}];
+    indexData();model=e.m;render();
+    const estimates=[...document.querySelectorAll('.qEstimate')];
+    check(estimates.length===2&&estimates[0].textContent.includes('¥42.00')&&estimates[1].textContent.includes('¥196.00'),'independent of filters, devices, products and other pools');
+    check(estimates[0].dataset.tip.includes('2,000 Token ÷ 50%')&&estimates[1].dataset.tip.includes('4,000 Token ÷ 25%'),'tooltip calculation');
+    check(estimates.every(n=>n.scrollWidth<=n.clientWidth+1),'estimate line fits');
+    pool.windows=prev.windows;rows=prev.rows;tabIndex=prev.tabIndex;model=prev.model;
+    for(const key of ['currency','currencyRate','currencySymbol'])data[key]=prev[key];
+    indexData();
+  }
   const pts=Array.from({length:8},(_,i)=>({t:now-420+i*60,usedPercent:73+i,remainingPercent:27-i,poolKey:pk,kindKey:'5h',resetsAt:w.resetsAt,windowMinutes:300}));
   data.quota.history=[{...pts[0],t:now-18000,resetsAt:w.resetsAt-18000},...pts];
   const samples=pts.map(p=>({...e,t:p.t}));

@@ -129,6 +129,42 @@ struct QuotaLimitNotice: Codable, Equatable {
     var source: String
 }
 
+// Compute at the window's sample time, independent of the dashboard's model filter.
+// Entries are in descending time order, as supplied by Ledger.snapshot.
+struct QuotaCapacity {
+    var tokens:Int = 0
+    var amount:Double = 0
+    var priced=0, count=0
+    var reason:String?
+    var totalTokens:Int?
+    var totalAmount:Double?
+
+    static func estimate(_ window:QuotaWindowSnapshot, pool:String, entries:[Entry], now:Double,
+                         currency:CurrencyCode, rate:Double) -> Self {
+        guard let start=window.estimatedCycleStart,let end=window.resetsAt,!window.resetTimeAnomaly else {
+            return Self(reason:"周期边界未知")
+        }
+        guard now<end else {return Self(reason:"等待新快照")}
+        guard window.sampledAt>=start,window.sampledAt<=now else {return Self(reason:"等待本轮采样")}
+        guard (1...100).contains(window.usedPercent) else {return Self(reason:"已用不足 1%")}
+        var q=Self()
+        for e in entries {
+            if e.t<start {break}
+            guard e.t<=window.sampledAt,e.prod=="codex",e.dev==nil,e.pool==pool,e.r=="usage" else {continue}
+            q.tokens+=e.i+e.o
+            q.count+=1
+            if let fee=e.fee {
+                q.amount+=fee*(e.fxs?[currency.rawValue] ?? rate)
+                q.priced+=1
+            }
+        }
+        guard q.tokens>0 else {return Self(reason:"暂无本机用量")}
+        q.totalTokens=Int(exactly:(Double(q.tokens)*100/window.usedPercent).rounded())
+        if q.priced==q.count {q.totalAmount=q.amount*100/window.usedPercent}
+        return q
+    }
+}
+
 struct QuotaPoolSnapshot: Codable, Equatable {
     var poolKey: String           // isolated by accountScope + limitId + product
     var product: String           // "codex" (different products NEVER merge!)
@@ -455,7 +491,7 @@ final class QuotaStore {
                        w.sampledAt >= boundary, (w.resetsAt ?? 0) > boundary {
                         let blocked = restriction != nil &&
                             (restriction?.kindKey == nil || restriction?.kindKey == w.kindKey)
-                        if !blocked && w.confirmsRecovery(after: existing, now: w.sampledAt) {
+                        if w.pendingReset == nil && !blocked && w.confirmsRecovery(after: existing, now: w.sampledAt) {
                             if let n = pool.limitNotice, n.kindKey == w.kindKey, n.sampledAt < w.sampledAt {
                                 pool.limitNotice = nil
                             }

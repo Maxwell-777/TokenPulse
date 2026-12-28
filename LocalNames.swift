@@ -125,11 +125,58 @@ enum CodexDisplayAccount {
         return map
     }
 
+    // Query only the matched account's expired windows. Other devices, historical
+    // workspaces and active windows must not be overwritten by this response.
+    static func refreshedSample(_ result:Fields, for pool:QuotaPoolSnapshot, accountID:String,
+                                at time:Double) -> QuotaEventSample? {
+        guard pool.product=="codex",pool.accountConfirmed,!accountID.isEmpty,
+              pool.poolKey==QuotaStore.poolKey(product:"codex",accountKey:accountID,limitId:pool.limitId),
+              result["accountId"] as? String==accountID else {return nil}
+        let buckets=result["rateLimitsByLimitId"] as? Fields
+        guard let bucket=(buckets?[pool.limitId] as? Fields) ?? (result["rateLimits"] as? Fields),
+              bucket["limitId"] as? String==pool.limitId else {return nil}
+        var windows=[QuotaWindowSnapshot]()
+        for slot in ["primary","secondary"] {
+            guard let item=bucket[slot] as? Fields,
+                  let minutes=integerValue(item["windowDurationMins"]),
+                  let used=numberValue(item["usedPercent"]) else {continue}
+            var fields:Fields=["window_minutes":minutes,"used_percent":used]
+            fields["resets_at"]=item["resetsAt"]
+            guard let w=QuotaWindowSnapshot.parse(fields,slot:slot,sampledAt:time,source:"Codex 额度查询"),
+                  !w.resetTimeAnomaly,["5h","7d"].contains(w.kindKey),
+                  let old=pool.windows[w.kindKey],old.status(at:time) == .waitingReset,
+                  !windows.contains(where:{$0.kindKey==w.kindKey}) else {continue}
+            if let reset=w.resetsAt {
+                guard reset>time,reset-time<=Double(minutes)*60+1 else {continue}
+            } else if used != 0 {continue}
+            windows.append(w)
+        }
+        guard !windows.isEmpty else {return nil}
+        // A percentage alone does not confirm that the account can submit work.
+        if result["ordinaryUsageAllowed"] as? Bool != true || bucket["spendControlReached"] as? Bool==true ||
+            bucket["rateLimitReachedType"] is String {
+            for i in windows.indices {
+                windows[i].pendingReset=pool.windows[windows[i].kindKey]?.resetsAt
+            }
+        }
+        return QuotaEventSample(product:"codex",accountKey:accountID,limitId:pool.limitId,
+            limitName:nil,sampledAt:time,source:"Codex 额度查询",windows:windows,limitNotice:nil)
+    }
+
+    static func read(pools:[QuotaPoolSnapshot]) -> [String:String] {
+        query(pools:pools,expired:nil).names
+    }
+
+    static func readExpired(_ pool:QuotaPoolSnapshot) -> QuotaEventSample? {
+        query(pools:[],expired:pool).sample
+    }
+
     // A short-lived local stdio client. No socket listener, token request or login change.
-    static func read(pools: [QuotaPoolSnapshot]) -> [String:String] {
+    private static func query(pools:[QuotaPoolSnapshot],expired:QuotaPoolSnapshot?) -> (names:[String:String],sample:QuotaEventSample?) {
+        var workspaceID=""
         let locations = ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
                          "/Applications/Codex.app/Contents/Resources/codex"]
-        guard let path = locations.first(where:FileManager.default.isExecutableFile(atPath:)) else { return [:] }
+        guard let path = locations.first(where:FileManager.default.isExecutableFile(atPath:)) else { return ([:],nil) }
         let process = Process(), input = Pipe(), output = Pipe()
         process.executableURL = URL(fileURLWithPath:path)
         process.arguments = ["app-server","--listen","stdio://"]
@@ -138,7 +185,7 @@ enum CodexDisplayAccount {
         env["CODEX_HOME"] = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex").path
         process.environment = env
         process.standardInput = input; process.standardOutput = output; process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return [:] }
+        do { try process.run() } catch { return ([:],nil) }
         let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
         DispatchQueue.global().asyncAfter(deadline:.now()+8,execute:timeout)
         defer {
@@ -153,7 +200,7 @@ enum CodexDisplayAccount {
             try input.fileHandleForWriting.write(contentsOf:data)
         }
         do {
-            try send(["id":1,"method":"initialize","params":["clientInfo":["name":"tokenpulse","title":"TokenPulse","version":"2.3.0"],"capabilities":["experimentalApi":true]]])
+            try send(["id":1,"method":"initialize","params":["clientInfo":["name":"tokenpulse","title":"TokenPulse","version":"2.3.4"],"capabilities":["experimentalApi":true]]])
             var pending = Data(), bytes = 0
             while bytes < 262144 {
                 let chunk = output.fileHandleForReading.availableData
@@ -164,14 +211,25 @@ enum CodexDisplayAccount {
                     pending.removeSubrange(...end)
                     guard let message = try JSONSerialization.jsonObject(with:line) as? [String:Any],
                           let id = message["id"] as? Int else { continue }
-                    guard let result = message["result"] as? [String:Any] else { return [:] }
+                    guard let result = message["result"] as? [String:Any] else { return ([:],nil) }
                     if id == 1 {
                         try send(["method":"initialized"])
                         try send(["id":2,"method":"account/read","params":["refreshToken":false]])
-                    } else if id == 2 { return match(result,pools:pools) }
+                    } else if id == 2 {
+                        guard let pool=expired else {return (match(result,pools:pools),nil)}
+                        guard let account=result["account"] as? Fields,account["type"] as? String=="chatgpt",
+                              let routing=result["workspaceRouting"] as? Fields,
+                              let key=routing["chatgptAccountId"] as? String,!key.isEmpty,
+                              pool.poolKey==QuotaStore.poolKey(product:"codex",accountKey:key,limitId:pool.limitId)
+                        else {return ([:],nil)}
+                        workspaceID=key
+                        try send(["id":3,"method":"account/rateLimits/read","params":["excludeResetCreditDetails":true]])
+                    } else if id==3,let pool=expired {
+                        return ([:],refreshedSample(result,for:pool,accountID:workspaceID,at:Date().timeIntervalSince1970))
+                    }
                 }
             }
-        } catch { return [:] }
-        return [:]
+        } catch { return ([:],nil) }
+        return ([:],nil)
     }
 }

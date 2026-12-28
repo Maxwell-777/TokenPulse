@@ -76,6 +76,11 @@ h1,h2,h3,p{margin:0}h1{font-size:19px;font-weight:680;letter-spacing:-.2px}h2{fo
 .kvGrid{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:12.5px;align-items:baseline;flex:1;min-width:0}
 .kvGrid .k{color:var(--muted);font-size:12px;white-space:nowrap}
 .kvGrid .v{font-weight:530;overflow:hidden;text-overflow:ellipsis}
+.qEstimate{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;margin-top:10px}
+.qEstimate[data-tip]{cursor:help}
+.qEstimate>small:first-child{margin-right:auto}
+.qEstimate>span{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;overflow-wrap:anywhere;min-width:0}
+.qEstimate .ico{display:inline-flex}
 .qFoot{padding-top:10px;border-top:1px solid color-mix(in srgb,var(--border) 80%,transparent)}
 .ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.right{text-align:right}.left{text-align:left}
 .table{padding:0;overflow:hidden}.scroll{overflow:auto}
@@ -945,7 +950,40 @@ function quotaStatusMeta(w, now){
   if(w.remainingPercent<=20)return {code:'low',label:'接近限额',cls:'warn',color:'var(--amber)',ico:ICO.warn};
   return {code:'normal',label:'正常',cls:'ok',color:'var(--green)',ico:ICO.ok};
 }
-function renderQuotaCard(pool, w, now){
+// Extrapolate the local usage observed at the same instant as this window's percentage.
+// A quota pool spans models. The detail table's model filter must not bias this estimate.
+function fullQuotaEstimate(w,now,poolRows){
+  const {resetsAt:end,windowMinutes:minutes,sampledAt:sample,usedPercent:used}=w;
+  if(!Number.isFinite(end)||!Number.isFinite(minutes)||minutes<=0||w.resetTimeAnomaly)
+    return {reason:'周期边界未知'};
+  if(now>=end)return {reason:'等待新快照'};
+  const start=end-minutes*60;
+  if(!Number.isFinite(sample)||sample<start||sample>now||sample>=end)return {reason:'等待本轮采样'};
+  if(!Number.isFinite(used)||used<0||used>100)return {reason:'已用比例异常'};
+  if(used<1)return {reason:'已用不足 1%'};
+  const q=summary(poolRows.filter(r=>r.t>=start&&r.t<=sample));
+  if(!q.t)return {reason:'暂无本机用量'};
+  return {q,tokens:Math.round(q.t*100/used),amount:q.k===q.n?q.f*100/used:null};
+}
+function fullQuotaLine(w,now,poolRows){
+  if(w.kindKey!=='5h'&&w.kindKey!=='7d')return '';
+  const {q,tokens,amount,reason}=fullQuotaEstimate(w,now,poolRows);
+  const label='<small>满额估算（100%）</small>';
+  if(reason)return '<div class="qEstimate">'+label+'<small>'+reason+'</small></div>';
+  const used=pctRaw(w.usedPercent), moneyText=amount==null?'金额待补价':money(amount);
+  const tip=[
+    w.label+' · 按本周期消耗推算 100% 额度',
+    num(q.t)+' Token ÷ '+used+' ≈ '+num(tokens)+' Token',
+    amount==null?'已定价 '+num(q.k)+' / '+num(q.n)+' 条，暂不推算金额':
+      'API 等价费用 '+cost(q.f)+' ÷ '+used+' ≈ '+moneyText,
+    '截至 '+shortTime(w.sampledAt)+'，仅含本机同一额度池的全部模型。',
+    '其他设备用量、模型与缓存比例变化会影响估算。仅供参考，不代表官方额度或实际扣款。'
+  ].join('\n');
+  const icon=i=>svgIco('<path d="'+icons[i]+'"/>',15,'muted');
+  return '<div class="qEstimate" data-tip="'+esc(tip)+'" role="group" aria-label="'+esc(tip)+'">'+label+
+    '<span>'+icon(1)+fmt(tokens)+' Token</span><span'+(amount==null?' class="muted"':'')+'>'+icon(2)+esc(moneyText)+'</span></div>';
+}
+function renderQuotaCard(pool, w, now, poolRows){
   const st=quotaStatusMeta(w,now);
   const eta=data.etaByKey?.[pool.poolKey+'|'+w.kindKey];
   const pctForRing=st.code==='waiting'?0:w.remainingPercent;
@@ -982,7 +1020,7 @@ function renderQuotaCard(pool, w, now){
       '<span class="k">重置与倒计时</span><span class="v">'+resetVal+'</span>'+
       '<span class="k">采样时间</span><span class="v muted">'+timeStr(w.sampledAt)+'</span>'+
       '<span class="k">数据来源</span><span class="v muted">'+esc(w.source)+(eta&&w.kindKey==='7d'?' · <span class="gold">估算耗尽 '+shortTime(eta)+'</span>':'')+'</span>'+
-    '</div></div></div>'+footHtml+'</div>';
+    '</div></div></div><div>'+footHtml+fullQuotaLine(w,now,poolRows)+'</div></div>';
 }
 
 let plot = null, fullCycle = false;
@@ -1098,7 +1136,8 @@ function renderQuota(){
     cycleBadge=(activeKind==='7d'?'最近 7 天':'最近 5 小时')+'（缺少可靠周期边界，未与官方周期混用）';
   }
 
-  const poolRows=rows.filter(r=>localRow(r)&&r.pool===pool.poolKey&&(!model||r.m===model));
+  const allPoolRows=rows.filter(r=>localRow(r)&&r.pool===pool.poolKey);
+  const poolRows=model?allPoolRows.filter(r=>r.m===model):allPoolRows;
   const localUsage=poolRows.filter(r=>r.t>=cStart&&r.t<cEnd);
   const pending=now>=cEnd&&wSel?.resetsAt?summary(poolRows.filter(r=>r.t>=cEnd&&r.t<=now)):null;
   const lq=summary(localUsage);
@@ -1106,8 +1145,8 @@ function renderQuota(){
 
   return '<div class="box"><div class="row wrap"><div class="wrap">'+poolSelector+'<span class="tag accountTag '+(pool.accountConfirmed?'ok':'warn')+'" data-tip="'+esc(displayAccount(pool)+' · '+pool.accountLabel)+'">'+esc(displayAccount(pool))+'</span><small>最后更新 '+timeStr(pool.lastUpdated)+'</small></div><div class="actions"><button class="border" data-cmd="clearQuotaHistory">清空额度历史</button></div></div></div>'+
     noticeHtml+
-    '<div class="'+(wins.length>=2?'split':'col')+'">'+wins.map(w=>renderQuotaCard(pool,w,now)).join('')+'</div>'+
-    reviewPanel(pool)+counts(localUsage)+planner(pool,wSel,rows.filter(r=>localRow(r)&&r.pool===pool.poolKey&&r.t>=cStart&&r.t<cEnd))+
+    '<div class="'+(wins.length>=2?'split':'col')+'">'+wins.map(w=>renderQuotaCard(pool,w,now,allPoolRows)).join('')+'</div>'+
+    reviewPanel(pool)+counts(localUsage)+planner(pool,wSel,allPoolRows.filter(r=>r.t>=cStart&&r.t<cEnd))+
     '<div class="box"><div class="row wrap"><div><h2>剩余额度趋势</h2><small>'+esc(cycleBadge)+'</small></div>'+
     tabs('quotaPeriod',wins.map(w=>w.resetsAt?'本轮 '+w.label:'最近 '+w.label),Math.max(0,wins.findIndex(w=>w.kindKey===activeKind)))+
     '</div>'+renderQuotaCurve(pool,activeKind,cStart,cEnd)+traceCard(pool,wSel)+
