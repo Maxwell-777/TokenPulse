@@ -86,7 +86,7 @@ extension Insights {
                             let test = try! String(contentsOfFile:"tests/Features.js", encoding:.utf8)
                             self.web.evaluateJavaScript(test) { ok,err in
                                 guard ok as? Bool == true else { print("Web check failed",err as Any);exit(6) }
-                                print("[PASS] 2.3.1 names, price coverage, tick expiry, append, filters and exports")
+                                print("[PASS] 2.3.2 budgets, prices, dates, elapsed time, privacy, live updates, filters and exports")
                                 self.checkLayouts([920,1200])
                             }
                         }

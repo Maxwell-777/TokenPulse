@@ -331,6 +331,13 @@ final class QuotaStore {
         }
     }
 
+    func projecting(_ samples: [QuotaEventSample]) -> QuotaState {
+        let copy = QuotaStore(defaults: defaults, loadPersisted: false)
+        copy.state = state
+        copy.ingest(samples, persist: false)
+        return copy.state
+    }
+
     static func poolKey(product: String, accountKey: String?, limitId: String) -> String {
         let acct = accountKey.map { "acct-\(anonKey($0))" } ?? "unconfirmed"
         return "\(product)::\(acct)::\(limitId)"

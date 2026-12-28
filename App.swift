@@ -931,7 +931,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sourceBusy=false,shareBusy=false
     private var lastSharedRevision = -1
     private var sourceTimer:Timer?
-    private var shareEpoch=0
+    private var importEpoch=0, shareEpoch=0
     private var sourceIndex=0
     var globalKeyMonitor: Any?
     var localKeyMonitor: Any?
@@ -1057,7 +1057,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let scanned = abs(nowSec - last) >= 1.35
                 if scanned {
                     let wasInitial = !self.ledger.hasCompletedInitialScan
-                    if self.scanSources.codexEnabled {liveUpdates=self.ledger.scan(persistQuota:true, background:true)}
+                    if self.scanSources.codexEnabled {liveUpdates=self.ledger.scan(persistQuota:true, background:true, now:nowSec)}
                     snap = self.ledger.snapshot(Date(timeIntervalSince1970: nowSec))
                     last = nowSec
                     if wasInitial {
@@ -1199,7 +1199,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onClearSync = { [weak self] in
             guard let self else { return }
             guard self.confirm("清除本机导入记录并停止共享？","原文件及其他设备上的快照将保留。") else{return}
-            self.shareEpoch+=1;self.syncManager.clearCacheAndDisable()
+            self.shareEpoch+=1; self.importEpoch+=1
+            self.syncManager.clearCacheAndDisable()
+            self.sourceQueue.async { self.scanner.clear() }
+            self.note(self.syncManager.issue.isEmpty ? "已清除本机导入缓存并停止共享" : self.syncManager.issue)
             self.applySources()
         }
         model.onExportDiagnostics = { [weak self] in self?.exportDiagnostics() }
@@ -1494,8 +1497,8 @@ struct PortableSettings:Codable,Equatable {
               [0,15,30,60].contains(rules.leadMinutes ?? 0),(0...23).contains(rules.quietStartHour),
               (0...23).contains(rules.quietEndHour),rules.thresholds.allSatisfy({(0...100).contains($0)}) else {throw SourceFailure("配置版本或数值无效")}
         let labels=Array(overrides.aliases.keys)+Array(overrides.aliases.values)+Array(overrides.customTables.keys)+overrides.customTables.values.flatMap{$0.keys}
-        guard labels.allSatisfy({!$0.isEmpty && $0==EventID.label($0)}),
-              overrides.customTables.values.allSatisfy({$0.values.allSatisfy{p in [3,5,10].contains(p.count) && p.allSatisfy{(0...1e6).contains($0)}}}) else {throw SourceFailure("自定义报价无效")}
+        guard labels.allSatisfy(Feed.validLabel),
+              overrides.customTables.values.allSatisfy({$0.values.allSatisfy(Feed.validQuote)}) else {throw SourceFailure("自定义报价无效")}
     }
     func changes(from prior:Self)->String {
         var lines=[String]()
@@ -1589,6 +1592,7 @@ extension AppDelegate {
     private func scanSource(_ cmd:String,url:URL,auto:Bool=false,key:String="") {
         if sourceBusy {if !auto {note("正在扫描，请稍后重试")};return}
         sourceBusy=true
+        let epoch=importEpoch
         let device=syncManager.deviceKey
         sourceQueue.async {
             let result=Result{ () throws ->SourceBatch in
@@ -1601,6 +1605,7 @@ extension AppDelegate {
             }
             DispatchQueue.main.async {
                 defer{self.sourceBusy=false}
+                guard epoch==self.importEpoch else {return}
                 do {
                     let b=try result.get()
                     if auto {

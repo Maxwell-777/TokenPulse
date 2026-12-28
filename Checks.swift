@@ -42,7 +42,7 @@ import SQLite3
         let projectRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let fixturesDir = projectRoot.appendingPathComponent("fixtures")
 
-        print("=== TokenPulse 2.3.1 Offline Regression & Benchmark Suite ===")
+        print("=== TokenPulse 2.3.2 Offline Regression & Benchmark Suite ===")
 
         try testLegacyPricingAndBoundaries()
         try testFixture01Thresholds(fixturesDir)
@@ -55,6 +55,7 @@ import SQLite3
         try test220()
         try test230()
         try test231()
+        try test232()
         try testP1_13PerformanceBenchmarks()
 
         print("ALL CHECKS PASSED (\(passed) assertions verified).")
@@ -763,7 +764,157 @@ import SQLite3
         print("  [PASS] 2.1.1 quota cycles, persistent clear, retry, historical totals and exact exports")
     }
 
-    // MARK: - P1-13 Performance Benchmarks: 10,000 & 100,000 Synthetic Records
+    // MARK: - 2.3.2 maintenance regressions
+
+    static func test232() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let domain = "tp.regression." + UUID().uuidString
+        let suite = UserDefaults(suiteName: domain)!
+        defer { cleanup(dir,domain) }
+        let fm=FileManager.default
+        let t=floor(Date().timeIntervalSince1970)-60
+        let date=Date(timeIntervalSince1970:t)
+        let iso=ISO8601DateFormatter()
+        let model="gpt-6.3-astra"
+        func setup(_ key:String) throws -> (Ledger,URL){
+            let root=dir.appendingPathComponent(key)
+            let file=root.appendingPathComponent("sessions/rollout-sample.jsonl")
+            try fm.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+            return (Ledger(root,quotaStore:QuotaStore(defaults:suite,loadPersisted:false)),file)
+        }
+        func line(_ type:String,_ sec:Int,_ fields:Fields=[:]) throws ->Data {
+            var p=fields
+            if type != "turn_context" { p["type"]=type }
+            return try JSONSerialization.data(withJSONObject:["type":type=="turn_context" ? type:"event_msg","timestamp":iso.string(from:date.addingTimeInterval(Double(sec))),"payload":p],options:.sortedKeys)+Data([10])
+        }
+        func usage(_ n:Int,_ sec:Int) throws -> Data {
+            let u=["input_tokens":n,"output_tokens":5]
+            return try line("token_count",sec,["info":["total_token_usage":u,"last_token_usage":u]])
+        }
+        func snap(_ l:Ledger)->Snapshot{l.scan(persistQuota:false,background:true);return l.snapshot(Date())}
+        do {
+            let (l,f)=try setup("rewrite")
+            try usage(10,0).write(to:f)
+            let first=snap(l)
+            let handle=try FileHandle(forWritingTo:f)
+            try handle.truncate(atOffset:0)
+            try handle.write(contentsOf:usage(200,1)+usage(300,2));try handle.close()
+            let next=snap(l)
+            let reread=Ledger(l.root)
+            let correct=snap(reread)
+            expect(first.entries.count == 1 && next.entries == correct.entries && next.errors == 0, "same inode replacement matches cold scan")
+        }
+        do {
+            let (l,f)=try setup("partial")
+            var data=try usage(10,0)
+            let end=try usage(20,1)
+            data.append(end.prefix(46))
+            try data.write(to:f)
+            let states=(0..<5).map{ _ in snap(l) }
+            expect(states.allSatisfy { $0.revision == states[0].revision && $0.entries.count == 1 }, "idle partial line reuses snapshot")
+            let h=try FileHandle(forWritingTo:f);try h.seekToEnd();try h.write(contentsOf:end.dropFirst(46));try h.close()
+            expect(snap(l).entries.map{$0.i} == [20,10], "finish partial line once")
+        }
+        do {
+            let (l,f)=try setup("task")
+            let begin=try line("task_started",0,["turn_id":"t1"])
+            let retry=try line("retry",3)
+            let a=try usage(20,7)
+            let stop=try line("turn_aborted",10)
+            try (begin+retry+a+stop).write(to:f)
+            let s=snap(l)
+            expect(s.turns.first?.state == "stop" && s.entries.count == 3, "interrupted turn keeps step durations")
+        }
+        do {
+            let (l,f)=try setup("error")
+            let one=try line("task_started",0,["turn_id":"t1"])+line("task_complete",2,["turn_id":"t1","error":"service error"])
+            let two=try line("task_started",4,["turn_id":"t2"])+line("task_complete",7,["turn_id":"t2","error":"service error"])
+            try (one+two).write(to:f)
+            let s=snap(l)
+            expect(s.entries.map{$0.r} == ["error","error"], "distinct failures")
+        }
+        do {
+            let (l,f)=try setup("lateFinish")
+            let one=try line("task_started",0,["turn_id":"t1"])+usage(100,1)
+            let two=try line("task_started",2,["turn_id":"t2"])+line("task_complete",3,["turn_id":"t1","error":"service error"])
+            let replay=try line("task_complete",3,["turn_id":"t1","error":"service error"])
+            try (one+two+replay).write(to:f)
+            let s=snap(l)
+            expect(s.entries.count == 2 && s.turns.first{$0.tid == anonKey("t2",prefix:"t")}?.state == "running","duplicate late failure leaves active round intact")
+            expect(s.turns.first{$0.tid == anonKey("t1",prefix:"t")}?.state == "error" && s.entries.first?.r == "error" && s.entries.first?.tid == anonKey("t1",prefix:"t"), "late error belongs to previous turn")
+        }
+        do {
+            let (l,f)=try setup("future")
+            try (line("turn_context",0,["model":model])+usage(10,0)+usage(1000,300)).write(to:f)
+            let s=snap(l)
+            expect(s.entries.count == 1 && s.updated == date && s.session.total == 15, "future record does not update recent session")
+        }
+        func event(_ key:String,_ sec:Double)->PulseEvent{
+            PulseEvent(eventHash:key,product:"custom",timestamp:t+sec,model:model,tier:"Standard",inputTokens:1000000,cachedTokens:0,cacheWriteTokens:0,outputTokens:0,reasoningTokens:0,duration:0,result:"usage",sessionKey:"s",project:"p",source:"JSONL")
+        }
+        do {
+            let (l,f)=try setup("external")
+            var e=event("a",0);e.result="error"
+            try (JSONEncoder().encode(e)+Data([10])).write(to:f)
+            let b=try ExternalSourceScanner().scan(f)
+            l.importedRecords=b.events.map{$0.record}
+            let s=l.snapshot(Date())
+            expect(s.entries.first?.r == "usage" && s.entries.first?.status == "error" && s.entries.first?.i == 1000000 && l.snapshot(date.addingTimeInterval(1)).day.input == 1000000, "failed imported usage counted with error status")
+        }
+        do {
+            let root=dir.appendingPathComponent("cleared")
+            let a=SyncManager(defaults:suite,root:root)
+            let b=SourceBatch(key:"demo",kind:"JSONL",stamp:t,events:[event("z",0)])
+            try a.accept(b,path:"/test/FixtureOnly.jsonl")
+            let file=root.appendingPathComponent("imports-v2.json")
+            try Data("old".utf8).write(to:file.appendingPathExtension("damaged"))
+            suite.set(Data("old".utf8),forKey:"tokenpulse_imported_events_v1")
+            a.clearCacheAndDisable()
+            let bytes=try Data(contentsOf:file.appendingPathExtension("bak"))
+            let backup=try JSONDecoder().decode(ImportStore.self,from:bytes)
+            expect(backup.batches.isEmpty && backup.paths.isEmpty && suite.data(forKey:"tokenpulse_imported_events_v1") == nil && !fm.fileExists(atPath:file.appendingPathExtension("damaged").path), "explicit clear includes recovery copies")
+            try Data("test invalid file".utf8).write(to:file)
+            let b2=SyncManager(defaults:suite,root:root)
+            expect(b2.importedEvents.isEmpty && b2.state.paths.isEmpty, "corrupt primary cannot restore cleared rows")
+        }
+        let now=floor(Date().timeIntervalSince1970)
+        func event(_ type:String,_ t:Double,_ body:Fields)throws->Data {
+            var p=body;p["type"]=type
+            return try JSONSerialization.data(withJSONObject:["type":"event_msg","timestamp":iso.string(from:Date(timeIntervalSince1970:t)),"payload":p])+Data([10])
+        }
+        func u(_ qty:Int,at t:Double,quota:Int)throws->Data {
+            let amount=["input_tokens":qty,"output_tokens":1200]
+            return try event("token_count",t,["rate_limits":["primary":["used_percent":quota,"resets_at":now+1800,"window_minutes":300]],"info":["last_token_usage":amount,"total_token_usage":amount]])
+        }
+        let root=dir.appendingPathComponent("time")
+        try fm.createDirectory(at:root.appendingPathComponent("sessions"),withIntermediateDirectories:true)
+        let url=root.appendingPathComponent("sessions/rollout-rate.jsonl")
+        try (event("task_started",now-34,["turn_id":"t"])+u(5,at:now-20,quota:20)+u(6,at:now+120,quota:90)).write(to:url)
+        let l=Ledger(root,quotaStore:QuotaStore(defaults:suite,loadPersisted:false))
+        l.scan(persistQuota:false)
+        let current=l.snapshot(Date(timeIntervalSince1970:now))
+        let r=Stream(root,defaults:suite).read(l,current,now:now)
+        let due=l.snapshot(Date(timeIntervalSince1970:now+121))
+        expect(current.quota.primaryPool?.fiveHour?.remainingPercent == 80 && current.entries.count == 1 && r.value == 0,"quota and speed respect timestamp")
+        expect(due.quota.primaryPool?.fiveHour?.remainingPercent == 10 && due.entries.count == 2,"future quota becomes due")
+        let published=l.scan(persistQuota:false,now:now+121)
+        let replay=l.scan(persistQuota:false,now:now+122)
+        expect(!published.isEmpty && replay.isEmpty && l.quotaStore.state.history.count == 2,"publish deferred quota once")
+        let scanner=ExternalSourceScanner(), external=dir.appendingPathComponent("sample.jsonl")
+        try (JSONEncoder().encode(event("old",0))+Data([10])+JSONEncoder().encode(event("due",180))+Data([10])).write(to:external)
+        let early=try scanner.scan(external,now:t+1), later=try scanner.scan(external,now:t+180)
+        let again=try scanner.scan(external,now:t+181)
+        expect(early.events.count == 1 && early.skipped == 0 && later.events.count == 2 && later.events == again.events,"future JSONL is delayed, not lost or duplicated")
+        let feed=Feed(defaults:suite)
+        feed.setAlias(from:"vendor/model",to:"demo")
+        feed.setAlias(from:"demo",to:"vendor/model")
+        expect(feed.market.catalog.overrides.aliases.isEmpty,"reject non-exportable aliases and targets")
+        feed.setCustomPrice(model:"demo",tier:"Standard",values:[1,2,1e7])
+        expect(feed.market.catalog.overrides.customTables.isEmpty,"custom prices must round-trip")
+        feed.setAlias(from:"sample-v2",to:"demo")
+        expect(feed.market.catalog.overrides.aliases["sample-v2"] == "demo","valid alias saved")
+        print("  [PASS] 2.3.2 log cursors, failures, future quota, import recovery and pricing")
+    }
 
     static func test231() throws {
         let legacy = ISO8601DateFormatter(), legacyFraction = ISO8601DateFormatter()

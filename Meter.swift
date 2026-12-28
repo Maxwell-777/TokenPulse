@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import CryptoKit
 
 struct Usage: Codable, Equatable {
     var input = 0, cached = 0, writes = 0, output = 0, reasoning = 0, missing = 0
@@ -67,6 +68,7 @@ struct TurnTrace: Codable, Equatable {
     var project: String, projectKey: String, source: String, model: String
     var start: Double?, end: Double?, last: Double
     var state: String
+    var tier = "", effort = ""
     var tools = 0
     var ttft: Double? = nil
     var key: String { sid + "|" + tid }
@@ -248,14 +250,30 @@ func extractIntDict(_ any: Any?) -> [String: Int]? {
 final class Rollout {
     var fileKey = ""
     var offset: UInt64 = 0, inode: UInt64 = 0
+    // observedSize includes an incomplete tail. offset only advances past complete records.
+    var observedSize: UInt64 = 0
+    var anchor: SHA256.Digest?
+    var pendingQuota = [QuotaEventSample]()
+    private var failedTurns = Set<String>()
     var changed = Date.distantPast
+
+    func fingerprint(_ url: URL) throws -> SHA256.Digest? {
+        guard offset > 0 else { return nil }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let length = Int(min(offset, 1024))
+        try handle.seek(toOffset: offset - UInt64(length))
+        guard let bytes = try handle.read(upToCount: length), bytes.count == length else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return SHA256.hash(data: bytes)
+    }
     var effort = "", first: Int? = nil, taskStart = 0.0
     var model = "", tier = "", previous = [String: Int]()
     var events = [Record](), samples = [Sample]()
     var quotaSamples = [QuotaEventSample]()
     var compactions = [CompactionEvent]()
     var total = Usage(), boundary = 0.0, finalTime = 0.0
-    var updated = Date.distantPast, recentRate = 0.0
 
     // P1 session & turn state
     var sessionKey = ""
@@ -285,6 +303,7 @@ final class Rollout {
         if let end { t.end = at; t.state = end; t.ttft = latency }
         t.last = max(t.last, at)
         if !model.isEmpty { t.model = model }
+        t.tier = tier; t.effort = effort
         if !currentRootTurnId.isEmpty { t.root = currentRootTurnId }
         turns[currentTurnId] = t
     }
@@ -421,25 +440,36 @@ final class Rollout {
             if let cw = numberValue(p["model_context_window"]), cw > 0 { contextWindow = Int(cw) }
             touch(time, start: true)
         case "task_complete":
+            let latency = numberValue(p["time_to_first_token_ms"]).flatMap { $0 >= 0 ? $0 / 1000 : nil }
+            let failed = p["error"] != nil && !(p["error"] is NSNull) && (p["error"] as? String) != ""
+            let outcome = failed ? classifyOutcome(rawType: "error", detail: p["error"] as? String ?? "") : "done"
             if let id = p["turn_id"] as? String, !id.isEmpty {
                 let completing = anonKey(id, prefix: "t")
                 if currentTurnId != completing {
-                    if turns[completing] != nil {
-                        turns[completing]?.end = time; turns[completing]?.state = "done"
-                        turns[completing]?.last = time
+                    guard var turn = turns[completing], turn.end == nil else { return }
+                    turn.end = time
+                    turn.state = failed ? "error" : "done"
+                    turn.last = max(turn.last, time)
+                    turn.ttft = latency
+                    turns[completing] = turn
+                    if failed && failedTurns.insert(completing).inserted {
+                        var rec = Record(when:date, model:turn.model, tier:turn.tier, effort:turn.effort,
+                                         duration:max(0,time - (turn.start ?? time)), result:outcome, amount:Usage())
+                        rec.sessionKey = turn.sid; rec.parentSessionKey = turn.parent
+                        rec.project = turn.project; rec.projectKey = turn.projectKey
+                        rec.source = turn.source; rec.product = "codex"
+                        rec.turnId = completing; rec.rootTurnId = turn.root; rec.requestModel = turn.model
+                        events.append(rec)
                     }
                     return
                 }
             }
-            let latency = numberValue(p["time_to_first_token_ms"]).flatMap { $0 >= 0 ? $0 / 1000 : nil }
-            let failed = p["error"] != nil && !(p["error"] is NSNull) && (p["error"] as? String) != ""
             touch(time, end: failed ? "error" : "done", latency: latency)
             if let i = first, let v = numberValue(p["time_to_first_token_ms"]), v >= 0 {
                 events[i].ttft = v / 1000.0
             }
-            if let err = p["error"] as? String, !err.isEmpty, events.last?.result != "error" {
-                let state = classifyOutcome(rawType: "error", detail: err)
-                events.append(makeNonUsageRecord(date: date, time: time, result: state))
+            if failed && (currentTurnId.isEmpty || failedTurns.insert(currentTurnId).inserted) {
+                events.append(makeNonUsageRecord(date: date, time: time, result: outcome))
             }
             first = nil; taskStart = 0; boundary = 0; currentTurnTools = 0
             currentTurnId = ""; currentRootTurnId = ""; pendingResponses.removeAll()
@@ -447,6 +477,9 @@ final class Rollout {
             let rawType = p["type"] as? String ?? "unknown"
             let detail = (p["reason"] as? String) ?? (p["message"] as? String) ?? (p["error"] as? String) ?? ""
             let state = classifyOutcome(rawType: rawType, detail: detail)
+            if !currentTurnId.isEmpty && (state == "error" || state == "rate_limit") {
+                failedTurns.insert(currentTurnId)
+            }
             var rec = makeNonUsageRecord(date: date, time: time, result: state)
             if let rid = (p["request_id"] as? String) ?? (p["response_id"] as? String), !rid.isEmpty {
                 rec.requestId = anonKey(rid, prefix: "r")
@@ -494,7 +527,6 @@ final class Rollout {
             if finalTime > boundary, time - finalTime < 2, u.output - u.reasoning >= 80 {
                 samples.append(Sample(end: finalTime, start: boundary, tokens: u.output - u.reasoning))
             }
-            recentRate = boundary > 0 && time - boundary >= 0.25 ? Double(u.output) / (time - boundary) : 0
             if first == nil { first = events.count }
 
             // Compaction tracking (P1-06)
@@ -574,7 +606,7 @@ final class Rollout {
             rec.requestId = reqId
 
             events.append(rec)
-            previous = cum; boundary = time; finalTime = 0; total += u; updated = date
+            previous = cum; boundary = time; finalTime = 0; total += u
             lastInputTokens = u.input; lastModel = model; currentTurnTools = 0
         default: break
         }
@@ -701,7 +733,7 @@ final class Ledger {
 
     /// Scans sessions & archived_sessions. Returns newly ingested quota updates for live alert evaluation.
     @discardableResult
-    func scan(persistQuota: Bool = true, background: Bool = false) -> [(pool: QuotaPoolSnapshot, window: QuotaWindowSnapshot, previous: QuotaWindowSnapshot?)] {
+    func scan(persistQuota: Bool = true, background: Bool = false, now: Double = Date().timeIntervalSince1970) -> [(pool: QuotaPoolSnapshot, window: QuotaWindowSnapshot, previous: QuotaWindowSnapshot?)] {
         let priorRecords=files.values.reduce(0){$0+$1.events.count}
         errors = 0
         skippedFiles=0
@@ -761,22 +793,34 @@ final class Ledger {
         for (key, cand) in candidates {
             do {
                 var f = files[key] ?? Rollout(fileKey: key)
-                let resetNeeded = f.inode != cand.inode || cand.bytes < f.offset || (cand.bytes == f.offset && cand.mtime != f.changed)
-                if resetNeeded {
-                    if cand.bytes == 0, files[key] != nil { revision += 1 }
-                    f = Rollout(fileKey: key)
+                let missingAnchor = f.offset > 0 && f.anchor == nil
+                let changed = missingAnchor || f.inode != cand.inode || f.observedSize != cand.bytes || f.changed != cand.mtime
+                if changed {
+                    var reset = missingAnchor || f.inode != cand.inode || cand.bytes <= f.observedSize || cand.isZst
+                    if !reset && f.offset > 0 {
+                        reset = try f.fingerprint(cand.url) != f.anchor
+                    }
+                    if reset { f = Rollout(fileKey: key) }
+                    let start = f.quotaSamples.count
+                    let oldOffset = f.offset
+                    if cand.bytes > 0 {
+                        _ = try f.read(cand.url)
+                        // A concurrent truncation may invalidate the anchor after the read.
+                        // In that case force revalidation rather than dropping already decoded updates.
+                        if f.offset != oldOffset { f.anchor = try? f.fingerprint(cand.url) }
+                    }
+                    for sample in f.quotaSamples[start...] {
+                        if sample.sampledAt <= now { newQuotaSamples.append(sample) }
+                        else { f.pendingQuota.append(sample) }
+                    }
+                    f.observedSize = max(cand.bytes, f.offset)
+                    if reset || f.offset != oldOffset { revision += 1 }
                 }
-                if cand.bytes != f.offset {
-                    let startQuotaIndex = f.quotaSamples.count
-                    revision += 1
-                    do {
-                        let added = try f.read(cand.url)
-                        if added > 0 {
-                            newQuotaSamples.append(contentsOf: f.quotaSamples[startQuotaIndex...])
-                        }
-                    } catch {
-                        // Keep the last readable snapshot while a file is unavailable.
-                        throw error
+                if !f.pendingQuota.isEmpty {
+                    f.pendingQuota.removeAll { sample in
+                        guard sample.sampledAt <= now else { return false }
+                        newQuotaSamples.append(sample)
+                        return true
                     }
                 }
                 f.inode = cand.inode
@@ -890,8 +934,13 @@ final class Ledger {
         s.entries.reserveCapacity(files.values.reduce(0) { $0 + $1.events.count } + externalRecords.count + importedRecords.count)
 
         var monitor = [String: MonitorRow]()
+        var dueQuota = [QuotaEventSample]()
         for f in files.values {
             var subtotal = Usage()
+            var latest: Record?
+            for sample in f.pendingQuota where due(Date(timeIntervalSince1970: sample.sampledAt)) {
+                dueQuota.append(sample)
+            }
             s.compactions.append(contentsOf: f.compactions.filter { due(Date(timeIntervalSince1970:$0.t)) })
             for turn in f.turns.values where due(Date(timeIntervalSince1970:turn.last)) {
                 s.turns.append(turn)
@@ -901,6 +950,7 @@ final class Ledger {
                 let (entry, u) = processRecord(e, isLocalCodex: true)
                 s.entries.append(entry)
                 subtotal += u
+                if e.result == "usage" && e.when >= (latest?.when ?? .distantPast) { latest = e }
                 if e.result == "usage", !e.turnId.isEmpty {
                     let k = e.sessionKey + "|" + e.turnId
                     if var row = monitor[k] { row.usage += u; monitor[k] = row }
@@ -909,9 +959,15 @@ final class Ledger {
                     }
                 }
             }
-            if f.updated > s.updated {
-                s.recentRate = f.recentRate; s.updated = f.updated; s.session = subtotal; s.model = f.model; s.tier = f.tier
+            if let latest, latest.when > s.updated {
+                s.recentRate = latest.duration >= 0.25 ? Double(latest.amount.output) / latest.duration : 0
+                s.updated = latest.when; s.session = subtotal; s.model = latest.model; s.tier = latest.tier
             }
+        }
+        // A snapshot can be requested between scans. Persistence and alerts belong to scan().
+        if !dueQuota.isEmpty {
+            s.quota = quotaStore.projecting(dueQuota)
+            s.quotaRevision = s.quota.revision
         }
 
         for e in externalRecords where due(e.when) {

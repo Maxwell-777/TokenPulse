@@ -160,6 +160,65 @@
   check(page===0&&!document.querySelector('[data-row].hover'),'respect manual page change');
   window.receiveSettings({showNames:true,localNames:names});
   check(displayThread(sample)===names.threads.main,'names restored');
+
+  // 2.3.2. Keep these sequences in the real WebView, including incremental updates.
+  {
+    const change=(id,value)=>{
+      const el=$(id);el.value=value;
+      for(const type of ['input','change'])el.dispatchEvent(new Event(type,{bubbles:true}));
+    };
+    const a={...sample,t:now-5,fee:3,m:'model-a',pk:'p-A',sid:'same',tid:'one',dev:null,prod:'codex'};
+    const b={...a,t:now-10,m:'model-b',pk:'p-B',tid:'two',dev:'peer'};
+    const savedBudget=data.budgetConfig;
+    data.budgetConfig={projectLimits:{'p-A':3,'p-B':55}};
+    period=3;tabIndex=4;rows=[a,b];indexData();render();
+    change('projectLimit','p-B');window.receiveSettings({currency:'CNY'});
+    check($('projectLimit').value==='p-B'&&$('limitUsd').value==='55','budget remains with selected project');
+    change('limitUsd','28');render(true);
+    check($('limitUsd').value==='28','preserve same-project draft');
+    change('projectLimit','p-A');render();
+    check($('limitUsd').value==='3','discard unrelated draft');
+    change('limitUsd','89');rows=[b];data.budgetConfig={};indexData();render();
+    check($('limitUsd').value==='0'&&$('projectLimit').value==='p-B','deleted project draft cannot leak');
+    data.budgetConfig=savedBudget;
+    change('alFrom','vendor/model');change('alTo','demo');
+    document.querySelector('[data-cmd="saveAlias"]').click();
+    check(!$('alFrom').validity.valid,'alias rejected before save');
+    data.diagnostics.dataFreshnessSeconds=15;render();
+    const time=data.now;
+    window.receiveTick({now:time+300,etaByKey:{}});
+    check($('freshness').textContent==='315 秒前','age follows clock');
+    window.receiveTick({now:time,etaByKey:{}});
+    tabIndex=3;rows=[a,b];indexData();render();
+    change('models',a.m);change('projectPick',a.pk);
+    rows=[b];indexData();render();
+    check(!model&&!projKey&&displayedIndices.length===1,'lost filters reconcile with export');
+    period=5;customStart='2026-12-20';customEnd='2026-12-20';render();
+    const span=getSpan();change('cStart','2026-12-24');
+    check(getSpan().join()===span.join()&&span[1]-span[0]===86400&&$('cStart').value===customStart,'reverse dates preserve last valid day');
+    period=3;customStart=customEnd='';rows=[a,b];indexData();tabIndex=5;render();
+    check($('ctxSession').options.length===2&&document.querySelectorAll('.ctxBar').length===1,'split context by device');
+    const err=summary([{...a,status:'error'}]);
+    check(err.err===1&&err.n===1&&err.i===a.i,'metered failure');
+    tabIndex=0;
+    const stop={...a,d:10,r:'stop'},step={...a,t:a.t-3,d:7},retry={...a,t:a.t-7,d:3,r:'retry'};
+    rows=[stop,step,retry];indexData();render();
+    check(document.querySelector('[data-sess]').dataset.tip.includes('耗时 10.0s')&&document.querySelector('[data-proj]').dataset.tip.includes('耗时 10.0s'),'overlapping rank times');
+    const [lo,hi]=getSpan(),prior={...a,t:lo-60,fee:8};
+    rows=[{...a,fee:null},prior];indexData();render();
+    check(!$('main').textContent.includes('环比 -100.0%'),'missing prices suppress change');
+    rows[0].fee=0;render();
+    check($('main').textContent.includes('环比 -100.0%'),'explicit zero still comparable');
+    rows[0].fee=132278.22;render();
+    const label=[...document.querySelectorAll('.donutBox strong')].at(-1);
+    check(label.offsetWidth<=72||label.getBoundingClientRect().top>=label.closest('.donutBox').querySelector('svg').getBoundingClientRect().bottom,'amount fits ring');
+    tabIndex=1;quotaPeriod='5h';w.sampledAt=time-10;w.resetsAt=time+2500;
+    data.etaByKey={[pk+'|5h']:time+200};render();
+    check($('main').innerText.includes('预计早于重置'),'forecast shown');
+    window.receiveTick({now:time+1,etaByKey:{}});
+    check(!$('main').innerText.includes('预计早于重置'),'forecast withdrawn');
+    window.receiveSettings({currency:'USD'});
+  }
   rows=orig;data.entries=orig;indexData();tabIndex=5;render();window.scrollTo(0,0);
   return true;
 })()

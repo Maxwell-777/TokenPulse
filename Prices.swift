@@ -425,7 +425,15 @@ final class Feed {
            let saved = try? JSONDecoder().decode([PriceChange].self, from: raw) { changes = saved }
     }
 
+    static func validLabel(_ value: String) -> Bool {
+        !value.isEmpty && value == EventID.label(value)
+    }
+    static func validQuote(_ values: [Double]) -> Bool {
+        [3,5,10].contains(values.count) && values.allSatisfy { (0...1e6).contains($0) }
+    }
+
     func setCustomPrice(model: String, tier: String, values: [Double]) {
+        guard Self.validLabel(model), Self.validLabel(Catalog.tier(tier)), Self.validQuote(values) else { return }
         let tKey = Catalog.tier(tier)
         market.catalog.overrides.customTables[tKey, default: [:]][model] = values
         saveOverrides()
@@ -445,7 +453,10 @@ final class Feed {
         let t = target.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !a.isEmpty else { return }
         if t.isEmpty { market.catalog.overrides.aliases.removeValue(forKey: a) }
-        else { market.catalog.overrides.aliases[a] = t }
+        else {
+            guard Self.validLabel(a), Self.validLabel(t) else { return }
+            market.catalog.overrides.aliases[a] = t
+        }
         saveOverrides()
     }
 

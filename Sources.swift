@@ -52,12 +52,16 @@ extension PulseEvent {
     var record:Record {
         let row=["input_tokens":inputTokens,"cached_input_tokens":cachedTokens,"cache_write_input_tokens":cacheWriteTokens,
                  "output_tokens":outputTokens,"reasoning_output_tokens":reasoningTokens]
+        // Preserve metered failures in the same form as other usage with an error status.
+        let metered = inputTokens > 0 || outputTokens > 0
         var r=Record(when:Date(timeIntervalSince1970:timestamp),model:model,tier:tier,effort:"",duration:duration,
-                     result:result,amount:Usage(row,model,tier))
+                     result:metered ? "usage" : result,amount:Usage(row,model,tier))
         r.sessionKey=sessionKey;r.project=project;r.projectKey=project;r.source=source;r.product=product
         r.deviceKey=originDevice ?? "local";r.turnId=turn ?? "";r.parentSessionKey=parent ?? "";r.eventID=eventHash
         r.requestId=request ?? "";r.ridEvidence=ridEvidence;r.responseModel=response ?? "";r.evidence=evidence
-        r.status=status;r.retries=retries;r.step=step;r.ttft=ttft;r.streamSeconds=stream
+        r.status = metered && result != "usage" ? result : status
+        if r.status == "failed" { r.status = "error" }
+        r.retries=retries;r.step=step;r.ttft=ttft;r.streamSeconds=stream
         return r
     }
 
@@ -289,7 +293,18 @@ final class SyncManager {
     }
     func clearCacheAndDisable(){
         sharedDirectory=""
-        do {try persist(ImportStore(migrated:true))}catch{issue=error.localizedDescription}
+        do {
+            let empty = ImportStore(migrated:true)
+            let bytes = try JSONEncoder().encode(empty)
+            // Clear recovery data first. Normal saves still keep their previous generation.
+            let damaged = file.appendingPathExtension("damaged")
+            if FileManager.default.fileExists(atPath:damaged.path) { try FileManager.default.removeItem(at:damaged) }
+            try bytes.write(to:file.appendingPathExtension("bak"),options:.atomic)
+            defaults.removeObject(forKey:"tokenpulse_imported_events_v1")
+            try bytes.write(to:file,options:.atomic)
+            state=empty; result=MergeResult(empty.batches,local:local)
+            locked=false; issue=""
+        } catch { issue="未能完全清除本机导入缓存，请检查文件权限后重试" }
     }
 }
 
@@ -340,14 +355,20 @@ final class ExternalSourceScanner {
     private struct Cursor {
         var inode:UInt64=0,size:UInt64=0,offset:UInt64=0,modified:Date?,anchor=Data()
         var rows=[PulseEvent](),skips=0
+        var nextDue = Double.infinity
+        mutating func append(_ event:PulseEvent, now:Double) {
+            rows.append(event)
+            if event.timestamp > now { nextDue = min(nextDue,event.timestamp) }
+        }
     }
     private var files=[String:Cursor]()
     private(set) var bytesRead=0
     static let claudeRoot=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
 
-    func scan(_ url:URL,claude:Bool=false,force:Bool=false) throws ->SourceBatch {
+    func clear() { files.removeAll() }
+
+    func scan(_ url:URL,claude:Bool=false,force:Bool=false,now:Double=Date().timeIntervalSince1970) throws ->SourceBatch {
         let key=claude ? "claude" : EventID.token(url.standardizedFileURL.path,"jsonl")
-        let now=Date().timeIntervalSince1970
         var b=SourceBatch(key:key,kind:claude ? "Claude Code":"JSONL",stamp:now,events:[])
         var failed=false, urls=[url]
         if claude {
@@ -378,28 +399,37 @@ final class ExternalSourceScanner {
                     while let end=bytes.firstIndex(of:10) {
                         let line=bytes.prefix(upTo:end)
                         if !line.isEmpty {
-                            if let e=Self.parse(Data(line),file:file,claude:claude,now:now){c.rows.append(e)}
+                            if let e=Self.parse(Data(line),file:file,claude:claude){c.append(e,now:now)}
                             else {c.skips+=1}
                         }
                         c.offset+=UInt64(line.count+1);bytes.removeFirst(line.count+1)
                     }
                     if bytes.count>16*1024*1024 || c.rows.count>250000 {throw SourceFailure("日志过大，请分批导入")}
                 }
-                if !bytes.isEmpty,let e=Self.parse(bytes,file:file,claude:claude,now:now){c.rows.append(e);c.offset=size}
+                if !bytes.isEmpty,let e=Self.parse(bytes,file:file,claude:claude){c.append(e,now:now);c.offset=size}
                 if c.offset==before && !bytes.isEmpty && c.rows.isEmpty {throw SourceFailure("未找到完整记录")}
                 let n=Int(min(128,c.offset));try handle.seek(toOffset:c.offset-UInt64(n))
                 c.anchor=try handle.read(upToCount:n) ?? Data()
                 c.size=size;c.inode=inode;c.modified=m
                 files[file.path]=c
             }
-            b.events+=c.rows;b.skipped+=c.skips
+            // Preserve file order even if the clock was ahead for just one record.
+            if c.nextDue <= now {
+                c.nextDue = c.rows.lazy.map(\.timestamp).filter { $0 > now }.min() ?? .infinity
+                files[file.path]=c
+            }
+            if c.nextDue.isFinite { b.events += c.rows.filter { $0.timestamp <= now } }
+            else { b.events += c.rows }
+            b.skipped += c.skips
         }
         if b.skipped>0 {b.reason="非用量行或字段无效"}
         return b
     }
-    private static func parse(_ line:Data,file:URL,claude:Bool,now:Double)->PulseEvent? {
+    private static func parse(_ line:Data,file:URL,claude:Bool)->PulseEvent? {
+        // Validate the payload now. The cursor publishes it only once its timestamp is due.
+        let cutoff=Double.greatestFiniteMagnitude
         if !claude {
-            guard var e=try? JSONDecoder().decode(PulseEvent.self,from:line),e.valid(now:now) else{return nil}
+            guard var e=try? JSONDecoder().decode(PulseEvent.self,from:line),e.valid(now:cutoff) else{return nil}
             e.normalize(origin:nil,custom:true);if e.source=="其他" || e.source=="未知" {e.source="JSONL"};return e
         }
         guard let obj=try? JSONSerialization.jsonObject(with:line) as? Fields,
@@ -414,7 +444,7 @@ final class ExternalSourceScanner {
                          outputTokens:u["output_tokens"] ?? 0,reasoningTokens:0,duration:0,result:"usage",
                          sessionKey:EventID.token(sid,"s"),project:EventID.token(file.deletingLastPathComponent().path,"p"),source:"Claude Code")
         e.request=EventID.token(mid,"r");e.ridEvidence=mid.isEmpty ? nil:"direct";e.uncertain=mid.isEmpty
-        return e.valid(now:now) ? e:nil
+        return e.valid(now:cutoff) ? e:nil
     }
 }
 

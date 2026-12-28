@@ -110,7 +110,7 @@ final class Stream {
             if now - calibrationTime > 15 {
                 calibrate(db, ledger); calibrationTime = now
             }
-            consume(times(db, from: now - 14, to: now + 0.1), now)
+            consume(times(db, from: now - 14, to: now), now)
             r.calibrated = factor != nil
         } else {
             // Retry discovery on failure in case SQLite DB rotated
@@ -118,16 +118,16 @@ final class Stream {
             if !path.isEmpty, sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK, let db {
                 opened = true
                 sqlite3_busy_timeout(db, 30)
-                consume(times(db, from: now - 14, to: now + 0.1), now)
+                consume(times(db, from: now - 14, to: now), now)
                 r.calibrated = factor != nil
             }
         }
         r.available = opened
         r.reconnectCount = reconnectCount
-        if now - arrived < 3.5 && now - previous < 12 {
+        if now >= arrived && now >= previous && now - arrived < 3.5 && now - previous < 12 {
             // Stream events are aggregate across all concurrent local sessions; never attribute to a single session!
             r.value = speed; r.stamp = previous; r.mode = r.calibrated ? "本机合计流式估速" : "本机流式估速 · 未校准"; r.isAggregate = true
-        } else if now - s.updated.timeIntervalSince1970 < 6 && s.recentRate > 0 {
+        } else if (0..<6).contains(now - s.updated.timeIntervalSince1970) && s.recentRate > 0 {
             r.value = s.recentRate; r.stamp = s.updated.timeIntervalSince1970; r.mode = "上一步均速 · 含等待"; r.isAggregate = false
         } else if !r.available {
             r.mode = "流日志不可用"
