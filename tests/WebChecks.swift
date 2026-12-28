@@ -86,8 +86,23 @@ extension Insights {
                             let test = try! String(contentsOfFile:"tests/Features.js", encoding:.utf8)
                             self.web.evaluateJavaScript(test) { ok,err in
                                 guard ok as? Bool == true else { print("Web check failed",err as Any);exit(6) }
-                                print("[PASS] 2.3.2 budgets, prices, dates, elapsed time, privacy, live updates, filters and exports")
-                                self.checkLayouts([920,1200])
+                                print("[PASS] 2.3.3 budgets, prices, dates, elapsed time, privacy, live updates, filters and exports")
+                                let previous=self.model.budgetConfig
+                                self.web.evaluateJavaScript("""
+                                  send({action:'setBudget',daily:10000000001,monthly:160});
+                                  send({action:'setBudget',daily:true,monthly:160});
+                                  send({action:'setBudget',monthly:160});
+                                  send({action:'setCustomPrice',model:'sample',tier:'',input:1,cached:1,output:1});
+                                  send({action:'setCustomPrice',model:'sample',tier:'未知',input:3,cached:1,output:6});
+                                  true
+                                """){ value,err in
+                                    precondition(err==nil && value as? Bool==true)
+                                    DispatchQueue.main.asyncAfter(deadline:.now()+0.25) {
+                                        precondition(self.model.budgetConfig==previous)
+                                        precondition(QA.tiers==["未知"])
+                                        self.checkLayouts([920,1200])
+                                    }
+                                }
                             }
                         }
                     }
@@ -98,6 +113,7 @@ extension Insights {
 }
 @main struct QA {
     static let domain = "local.TokenPulse.webtest." + UUID().uuidString
+    static var tiers=[String]()
     static var formats = Set<String>()
     static func validate(_ rows: [Entry], _ columns: [String], _ format: ExportFormat, _ code: String, _ fx: Double) {
         guard code == "CNY", fx == 7, rows.count == 26, rows.first!.t < rows.last!.t,
@@ -178,6 +194,7 @@ extension Insights {
             try! PortableSettings.restore(original,model:m,feed:feed){PortableSettings(m)==original}
             print("[PASS] Configuration round trip, allowlist and forced rollback")
         }
+        m.onSetCustomPrice={_,tier,_ in QA.tiers.append(tier)}
         m.currency = .USD; m.fallback = 7
         let l = Ledger(URL(fileURLWithPath:"fixtures"),quotaStore:QuotaStore(defaults:suite))
         let n = Int(CommandLine.arguments[1])!

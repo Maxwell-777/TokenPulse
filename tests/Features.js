@@ -4,7 +4,7 @@
   const e={...rows[0],sid:'main',tid:'turn',pk:'p-1234',proj:'Project',r:'usage',fee:0.1,c:100,i:200,o:100,cw:400,cmp:'',s:'Standard',pool:pk,tc:1};
   rows=Array.from({length:30},(_,i)=>({...e,t:base+i*10,i:200+i*3})).reverse();
   rows.push({...e,psid:'main',sid:'child',tid:'childTurn',root:'turn',t:base+20,fee:1,pk:'p-5678'});
-  rows.push({...e,tid:'other',sid:'B',t:base-2,fee:null,src:'other',pool:'unrelated',m:'unpriced',cmp:'explicit'});
+  rows.push({...e,tid:'other',sid:'B',t:base-2,fee:null,src:'other',pool:'unrelated',m:'unpriced',s:'未知',cmp:'explicit'});
   rows.push({...e,t:now-18000,tid:'past',sid:'C',fee:2});
   data.turns=[{sid:'main',tid:'turn',state:'done',start:base-1,end:base+299,last:base+299,tools:30,ttft:0.5},
               {sid:'child',tid:'childTurn',state:'done',start:base+1,end:base+30,last:base+30,tools:1}];
@@ -82,6 +82,35 @@
   $('cpIn').value='10';$('cpRd').value='2';$('cpOut').value='20';
   check(Math.abs(pricePreview().next-0.0032)<1e-7,'preview price');
   check($('projectLimit').options.length===2,'project budget controls');
+  {
+    const prev=data.theme;
+    window.receiveSettings({theme:prev==='dark'?'light':'dark'});
+    window.receiveSettings({theme:prev,currency:data.currency});
+    render(true);
+    check($('cpTier').value==='未知'&&pricePreview()?.n===1&&$('cpModel').value==='unpriced','restore unknown tier and prices');
+    $('cpTier').selectedIndex=-1;
+    check(pricePreview()===null,'no implicit standard tier');
+    $('cpTier').value='未知';
+    const saved=data.market.catalog.overrides;
+    data.market.catalog.overrides={aliases:{alpha1:'alpha2',alpha2:e.m},customTables:{Standard:{[e.m]:[2,6,1]}}};
+    tier='Standard';render();
+    for(const key of ['alpha1','alpha2']){
+      const row=[...document.querySelectorAll('tr')].find(r=>r.cells[0]?.textContent.startsWith(key));
+      check(row?.cells[1].textContent.endsWith((2*data.currencyRate).toFixed(5)),'resolved custom price '+key);
+    }
+    check(priceTarget('a',{aliases:{a:'b',b:'a'}})==='a','alias cycle');
+    data.market.catalog.overrides=saved;
+    const q={rate:7,source:'base',stamp:21,providers:{EUR:'other'},stamps:{EUR:45},rates:{EUR:.9}};
+    check(quoteDetail(q,'EUR').provider==='other'&&quoteDetail(q,'EUR').stamp===45,'selected FX metadata');
+    const manual=data.manual;
+    data.manual=true;check(quoteDetail(q,'CNY').provider==='手动'&&!quoteDetail(q,'CNY').stamp,'manual rate');
+    data.manual=manual;check(quoteDetail(q,'JPY').provider==='备用值','FX fallback');
+    const btn=document.querySelector('[data-cmd="saveBudget"]');
+    for(const value of ['', '10000000001']){
+      $('bgDay').value=value;$('bgDay').dispatchEvent(new Event('input',{bubbles:true}));
+      btn.click();check(!$('bgDay').validity.valid,'reject invalid budget');
+    }
+  }
   tabIndex=2;sourceFilter='CLI';data.compactions=[{t:base-2,sessionKey:'B',model:'unpriced',project:'Project'}];
   data.anomalies=[{entryIndex:31,model:'unpriced'}];render();
   check(!$('main').textContent.includes('unpriced ·')&&$('main').textContent.includes('共 0 条'),'cross-source filtering');
@@ -217,6 +246,9 @@
     check($('main').innerText.includes('预计早于重置'),'forecast shown');
     window.receiveTick({now:time+1,etaByKey:{}});
     check(!$('main').innerText.includes('预计早于重置'),'forecast withdrawn');
+    rows=[{...e,t:time-35,fee:0},{...e,t:time-38,fee:null}];indexData();render();
+    const usage=$('main').innerText.split('所选额度池的本地用量').at(-1);
+    check(usage.includes('已定价 1 / 2')&&usage.includes('*'),'partial quota price coverage');
     window.receiveSettings({currency:'USD'});
   }
   rows=orig;data.entries=orig;indexData();tabIndex=5;render();window.scrollTo(0,0);

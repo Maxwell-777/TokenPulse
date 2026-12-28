@@ -191,14 +191,14 @@ struct QuotaState: Codable, Equatable {
 // MARK: - Helper for numeric JSON extraction
 
 func numberValue(_ any: Any?) -> Double? {
-    if let d = any as? Double { return d }
-    if let i = any as? Int { return Double(i) }
-    if let n = any as? NSNumber {
-        // Reject booleans bridged as NSNumber
-        if CFGetTypeID(n) == CFBooleanGetTypeID() { return nil }
-        return n.doubleValue
-    }
-    return nil
+    // Check the original object before Swift bridges a JSON boolean to 0 or 1.
+    guard let n=any as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+          n.doubleValue.isFinite else {return nil}
+    return n.doubleValue
+}
+
+func integerValue(_ any: Any?) -> Int? {
+    numberValue(any).flatMap { Int(exactly:$0) }
 }
 
 // MARK: - Quota Parsing & State Aggregation
@@ -283,12 +283,37 @@ final class QuotaStore {
                 }
             }
             let keep = count - tail
-            let left = keep - edges.count
-            if left > 0 {
-                let rest = past.indices.filter { !edges.contains($0) }
-                for j in 0..<left { edges.insert(rest[j * rest.count / left]) }
+            // Remove non-adjacent points in dense intervals first. Recompute spans after
+            // each pass so repeated single appends cannot hollow out the same interval.
+            if edges.count >= keep {
+                result += edges.sorted().suffix(keep).map { past[$0] }
+            } else {
+                var ids=Array(past.indices)
+                while ids.count > keep {
+                    let excess=ids.count-keep
+                    var candidates=[(index:Int,span:Double)]()
+                    for j in 1..<(ids.count-1) where !edges.contains(ids[j]) {
+                        let span=past[ids[j+1]].t-past[ids[j-1]].t
+                        candidates.append((j,span))
+                    }
+                    let earlier:((index:Int,span:Double),(index:Int,span:Double))->Bool = {
+                        $0.span == $1.span ? $0.index < $1.index : $0.span < $1.span
+                    }
+                    if excess==1, let best=candidates.min(by:earlier) {
+                        ids.remove(at:best.index)
+                        break
+                    }
+                    var drop=Set<Int>()
+                    for item in candidates.sorted(by:earlier) {
+                        let j=item.index
+                        if drop.contains(j-1) || drop.contains(j+1) {continue}
+                        drop.insert(j)
+                        if drop.count==excess {break}
+                    }
+                    ids=ids.indices.compactMap {drop.contains($0) ? nil : ids[$0]}
+                }
+                result += ids.map {past[$0]}
             }
-            result += edges.sorted().suffix(keep).map { past[$0] }
             result += points.suffix(tail)
         }
         return result.sorted { $0.t < $1.t }

@@ -1491,7 +1491,7 @@ struct PortableSettings:Codable,Equatable {
     func validate()throws {
         let rules=alerts
         guard version==1,(1...20).contains(fx),budget.projectLimits==nil,
-              [budget.dailyBudgetUsd,budget.monthlyBudgetUsd].allSatisfy({(0...1e10).contains($0)}),
+              budget.validAmounts,
               (60...7200).contains(cache.windowSeconds),(0...1).contains(cache.lowHitThreshold),
               (0...1).contains(cache.highHitThreshold),(0...1_000_000_000).contains(cache.minInputTokens),
               [0,15,30,60].contains(rules.leadMinutes ?? 0),(0...23).contains(rules.quietStartHour),
@@ -1547,7 +1547,7 @@ extension AppDelegate {
     }
     private func note(_ text:String){model.sourceMessage=text;details?.syncSettings()}
     private func applySources(){
-        let records=syncManager.records()
+        let records=syncManager.records(forLedger:true)
         q.async {
             self.ledger.importedRecords=records
             let s=self.ledger.snapshot(Date())
@@ -1571,7 +1571,7 @@ extension AppDelegate {
     }
     private func previewBatch(_ b:SourceBatch,path:String?)throws {
         let native=model.snap.entries.filter{$0.dev==nil && $0.prod=="codex"}
-        syncManager.updateLocal(Set(native.map(EventID.local)))
+        syncManager.updateLocal(native,revision:model.snap.revision)
         let (batch,after)=try syncManager.preview(b)
         let prior=estimate(Array(syncManager.importedEvents.values)),next=estimate(Array(after.events.values))
         let before=model.snap
@@ -1664,7 +1664,7 @@ extension AppDelegate {
             case "rescan":
                 guard model.sourceConfig.codexEnabled else {note("请先恢复 Codex 扫描");return}
                 q.async {
-                    let changes=self.ledger.scan()
+                    let changes=self.ledger.scan(force:true)
                     let s=self.ledger.snapshot(Date())
                     DispatchQueue.main.async {
                         _=self.alertEngine.processUpdates(changes,now:Date().timeIntervalSince1970,history:s.quota.history)
@@ -1675,7 +1675,9 @@ extension AppDelegate {
                 guard let url=cmd=="claude" ? ExternalSourceScanner.claudeRoot:pick() else{return}
                 scanSource(cmd,url:url)
             case "pause","remove","undo":
+                if cmd=="undo" && syncManager.state.undo[key]==nil {return}
                 if cmd != "pause" && !confirm(cmd=="undo" ? "撤销该来源最近一次导入？":"移除此来源的本机缓存？","保留原文件和其他设备的数据。"){return}
+                importEpoch+=1;shareEpoch+=1
                 try syncManager.change(key,action:cmd);applySources();note("本机来源已更新")
             case "retry":
                 if let path=syncManager.state.paths[key],let b=syncManager.state.batches[key] {

@@ -405,7 +405,7 @@ function scanCounts(meta){
 function sourcesPanel(){
   const btn=manageButton,local=rows.filter(localRow),meta=data.diagnostics||{};
   const range=(a,b)=>a?shortTime(a)+' – '+shortTime(b):'—';
-  const list=(data.sources||[]).map(s=>'<tr><td class="left">'+esc(s.kind)+'<br><small>'+esc(s.key)+'</small></td><td>'+(s.paused?'暂停':s.kind==='JSONL'||s.kind==='Claude Code'?'跟踪中':data.sharing&&s.kind==='设备 v2'?'共享中':'本地快照')+'</td><td>'+shortTime(s.synced)+'<br><small>'+range(s.first,s.last)+'</small></td><td>'+num(s.count)+' · +'+num(s.added)+' / '+num(s.duplicates)+' / '+num(s.skipped)+'<br><small>'+esc(s.reason)+'</small></td><td><div class="wrap">'+btn('pause',s.paused?'恢复':'暂停',s.key)+btn('retry','重扫',s.key)+btn('undo','撤销',s.key)+btn('remove','移除',s.key)+'</div></td></tr>').join('');
+  const list=(data.sources||[]).map(s=>'<tr><td class="left">'+esc(s.kind)+'<br><small>'+esc(s.key)+'</small></td><td>'+(s.paused?'暂停':s.kind==='JSONL'||s.kind==='Claude Code'?'跟踪中':data.sharing&&s.kind==='设备 v2'?'共享中':'本地快照')+'</td><td>'+shortTime(s.synced)+'<br><small>'+range(s.first,s.last)+'</small></td><td>'+num(s.count)+' · +'+num(s.added)+' / '+num(s.duplicates)+' / '+num(s.skipped)+'<br><small>'+esc(s.reason)+'</small></td><td><div class="wrap">'+btn('pause',s.paused?'恢复':'暂停',s.key)+btn('retry','重扫',s.key)+(s.canUndo?btn('undo','撤销',s.key):'')+btn('remove','移除',s.key)+'</div></td></tr>').join('');
   return '<div class="box col"><div class="row wrap"><div><h2>数据源与设备</h2><small>日月预算包含本机、外部及远端已计价用量。暂停保留上次数据，撤销或移除仅影响本机。</small></div><div class="wrap">'+btn('share',data.sharing?'停止共享':'选择共享目录')+(data.sharing?btn('syncNow','立即同步'):'')+'</div></div>'+
     '<div class="wrap">'+btn('claude','添加 Claude Code')+btn('jsonl','添加 JSONL')+btn('agy','Antigravity 快照 · 实验')+btn('bundle','导入设备统计包')+'<small>均在预览后导入</small></div>'+
     '<div class="scroll"><table><thead><tr><th class="left">类型 / 代号</th><th>状态</th><th>最近成功 / 范围</th><th>总条数 · 新增 / 重复 / 跳过</th><th class="left">管理</th></tr></thead><tbody><tr><td class="left">Codex · 本机</td><td>'+(data.codexOn?'跟踪中':'暂停')+'</td><td><span id="scanTime">'+shortTime(data.scanTime)+'</span><br><small>'+range(local.at(-1)?.t,local[0]?.t)+'</small></td><td>'+num(local.length)+' · <span id="scanCounts">'+scanCounts(meta)+'</span></td><td><div class="wrap">'+btn('codex',data.codexOn?'暂停':'恢复')+btn('rescan','重扫')+'</div></td></tr>'+list+'</tbody></table></div>'+
@@ -413,13 +413,19 @@ function sourcesPanel(){
     (data.sourceMessage?'<div class="info">'+esc(data.sourceMessage)+'</div>':'')+
     '<div class="wrap">'+btn('backup','导出配置')+btn('restore','恢复预览')+btn('revert','回滚配置')+'<small>外观、汇率、计价、预算和提醒规则 · 不含身份和数据源</small></div></div>';
 }
+function quoteDetail(q,code){
+  if(code==='USD')return {rate:1,provider:'基准',stamp:0};
+  if(code==='CNY'&&data.manual)return {rate:data.fx,provider:'手动',stamp:0};
+  const rate=code==='CNY'?q.rate:q.rates?.[code];
+  if(!rate)return {rate:0,provider:'备用值',stamp:0};
+  const shared=code==='CNY'||(!q.stamps&&!q.providers);
+  return {rate,provider:q.providers?.[code]||(shared&&q.source)||'来源未知',stamp:q.stamps?.[code]??(shared?q.stamp:0)};
+}
 function marketPanel(g,q){
   const codes=['USD','CNY','EUR','JPY','GBP','HKD'];
   const body=codes.map(code=>{
-    const usd=code==='USD',manual=code==='CNY'&&data.manual,rate=usd?1:manual?data.fx:code==='CNY'?q.rate:q.rates?.[code];
-    const stamp=q.stamps?.[code]??q.stamp;
-    const provider=usd?'基准':manual?'手动':!rate?'备用值':q.providers?.[code]||q.source;
-    return '<tr><td class="left">'+code+'</td><td>'+(rate?rate.toFixed(5):'—')+'</td><td>'+esc(provider)+'</td><td class="'+(!manual&&!usd&&data.now-stamp>86400?'gold':'')+'">'+(!usd&&!manual&&rate?timeStr(stamp):'—')+'</td></tr>'
+    const {rate,stamp,provider}=quoteDetail(q,code);
+    return '<tr><td class="left">'+code+'</td><td>'+(rate?rate.toFixed(5):'—')+'</td><td>'+esc(provider)+'</td><td class="'+(stamp&&data.now-stamp>86400?'gold':'')+'">'+(stamp?timeStr(stamp):'—')+'</td></tr>'
   }).join('');
   let compare='';
   for(const [name,next,action] of [['异常报价',g.pending,'priceAccept'],['上一版',g.previous,'priceRevert']]){
@@ -709,13 +715,22 @@ function pricingChanges(){
     return '<button class="border" data-missing="'+i+'">'+esc(r.m+' · '+r.s)+' · '+fmt(summary(arr).t)+' Token · '+reason+' ↗</button>';
   }).join('')||'<span class="tag ok">全部已定价</span>')+'</div><details><summary>报价变动记录 · '+(data.priceChanges||[]).length+' 项</summary><p class="info">从 2.2.0 开始保留最近 250 条。按每百万 Token 的美元单价列出输入、输出、读取和可用写入费率，长上下文组紧随短价。</p><div class="scroll"><table><thead><tr><th class="left">时间</th><th class="left">模型</th><th>调整前</th><th>调整后</th></tr></thead><tbody>'+changes+'</tbody></table></div></details></div>';
 }
+function priceTarget(m,overrides){
+  const aliases=overrides?.aliases||{}, seen=new Set();
+  while(Object.hasOwn(aliases,m)&&aliases[m]&&!seen.has(m)){
+    seen.add(m);m=aliases[m];
+  }
+  return m;
+}
 function pricePreview(){
   const m=$('cpModel').value.trim(),tier=$('cpTier').value,fields=['cpIn','cpRd','cpOut'].map($);
-  if(!m||fields.some(f=>f.value===''||!Number.isFinite(+f.value)||+f.value<0))return null;
+  if(!m||!tier.trim()||fields.some(f=>f.value===''||!Number.isFinite(+f.value)||+f.value<0))return null;
   const [input,cached,output]=fields.map(f=>+f.value);
   let n=0,prior=0,next=0,missing=0;
   for(const r of rows){
-    if(r.r!=='usage'||r.s!==tier||r.m!==m||data.pricingMode==='saved'&&!r.sfb)continue;
+    if(r.r!=='usage'||r.s!==tier||data.pricingMode==='saved'&&!r.sfb)continue;
+    const ov=data.market.catalog.overrides;
+    if(r.m!==m&&(Object.hasOwn(ov?.customTables?.[tier]||{},r.m)||priceTarget(r.m,ov)!==m))continue;
     prior+=r.fee||0;if(r.fee==null)missing++;
     next+=((r.i-r.c-r.w)*input+r.c*cached+r.w*1.25*input+r.o*output)/1e6;n++;
   }
@@ -1097,7 +1112,7 @@ function renderQuota(){
     tabs('quotaPeriod',wins.map(w=>w.resetsAt?'本轮 '+w.label:'最近 '+w.label),Math.max(0,wins.findIndex(w=>w.kindKey===activeKind)))+
     '</div>'+renderQuotaCurve(pool,activeKind,cStart,cEnd)+traceCard(pool,wSel)+
     '<div class="info" style="margin-top:8px">悬停查看剩余额度，点击两处回顾用量。虚线标出 20% 预警线，重置和长时间无采样处断开。当前额度池「'+esc(pool.limitName||pool.limitId)+'」。</div></div>'+
-    '<div class="box"><div class="row wrap"><div><h2>所选额度池的本地用量</h2><small>仅计入明确匹配该池的本机 Codex 记录，模型筛选不影响额度百分比'+(pending?'<br>重置点后待确认用量 '+num(pending.n)+' 条 · '+fmt(pending.t)+' Token':'')+'</small></div><div class="actions">'+modelChoices+'<span class="tag">'+num(lq.n)+' 条用量记录 · '+fmt(lq.t)+' Token · '+(lq.k?money(lq.f):'—')+'</span></div></div><div class="info" style="margin-top:8px">输入 '+fmt(lq.i)+'（缓存命中 '+pct(lq.c/lq.i)+'） · 输出 '+fmt(lq.o)+'（含推理 '+fmt(lq.a)+'） · 工具调用 '+num(lq.tools)+' 次</div></div>';
+    '<div class="box"><div class="row wrap"><div><h2>所选额度池的本地用量</h2><small>仅计入明确匹配该池的本机 Codex 记录，模型筛选不影响额度百分比'+(pending?'<br>重置点后待确认用量 '+num(pending.n)+' 条 · '+fmt(pending.t)+' Token':'')+'</small></div><div class="actions">'+modelChoices+'<span class="tag">'+num(lq.n)+' 条用量记录 · '+fmt(lq.t)+' Token · '+priced(lq)+' · 已定价 '+num(lq.k)+' / '+num(lq.n)+'</span></div></div><div class="info" style="margin-top:8px">输入 '+fmt(lq.i)+'（缓存命中 '+pct(lq.c/lq.i)+'） · 输出 '+fmt(lq.o)+'（含推理 '+fmt(lq.a)+'） · 工具调用 '+num(lq.tools)+' 次</div></div>';
 }
 
 // ==================== TAB 2: SPEED & DIAGNOSTICS (P1-06/07/08/09/12) ====================
@@ -1293,24 +1308,27 @@ function renderDetails(a,start,end,incremental){
 // ==================== TAB 4: PRICES, OVERRIDES, BUDGET, SYNC & DIAGNOSTICS ====================
 function renderPrices(selected){
   const g=data.market, q=g.quote, tables=g.catalog.tables||{}, ov=g.catalog.overrides||{customTables:{},aliases:{}};
-  const modes=['Standard','Fast','Ultrafast','Batch','Flex'].filter(x=>tables[x]);if(!modes.includes(tier))tier=modes[0]||'Standard';
+  const modes=[...new Set(['Standard','Fast','Ultrafast','Batch','Flex',...Object.keys(ov.customTables||{}).sort()])].filter(x=>tables[x]||ov.customTables?.[x]);if(!modes.includes(tier))tier=modes[0]||'Standard';
   const values=tables[tier]||{}, customT=ov.customTables?.[tier]||{};
   const usedModels=[...facets.m];
   const keys=[...new Set([...usedModels,...Object.keys(customT),...Object.keys(ov.aliases||{}),...Object.keys(values).sort()])];
   const rate=data.currencyRate||1, sym=data.currencySymbol||'$';
   const list=keys.map(m=>{
-    const aliasTo=ov.aliases?.[m];
-    const p=customT[m]||values[aliasTo||m]||[];
+    const target=priceTarget(m,ov),aliasTo=Object.hasOwn(ov.aliases||{},m)?ov.aliases[m]:null;
+    const custom=Object.hasOwn(customT,m)?customT[m]:Object.hasOwn(customT,target)?customT[target]:null;
+    const p=custom||(Object.hasOwn(values,target)?values[target]:[]);
     const off=longCtx&&p.length===10?5:0;
-    const tags=(usedModels.includes(m)?' <span class="tag">已使用</span>':'')+(customT[m]?' <span class="tag warn">自定义</span>':'')+(aliasTo?' <span class="tag">别名→'+esc(aliasTo)+'</span>':'');
+    const tags=(usedModels.includes(m)?' <span class="tag">已使用</span>':'')+(custom?' <span class="tag warn">自定义</span>':'')+(aliasTo?' <span class="tag">别名→'+esc(aliasTo)+'</span>':'');
     return '<tr><td class="left">'+esc(m)+tags+'</td>'+[0,2,3,4,1].map(x=>'<td>'+(p[x+off]>=0?sym+(p[x+off]*rate).toFixed(5):'—')+'</td>').join('')+'</tr>';
   }).join('');
 
   const diag=data.diagnostics||{};
   const bc=data.budgetConfig||{dailyBudgetUsd:0,monthlyBudgetUsd:0};
 
+  const code=data.currency==='USD'?'CNY':data.currency, detail=quoteDetail(q,code);
+  const mode=code==='CNY'&&data.manual?'手动':!detail.rate?'备用值':g.fxError?'离线回退':'自动 · 每 10 分钟';
   return sourcesPanel()+marketPanel(g,q)+'<div class="split">'+
-    '<div class="box col"><div class="row"><h2>汇率与计价模式</h2><span class="tag">'+(data.manual?'手动':g.fxError?'离线回退':'自动 · 每 10 分钟')+'</span></div><div class="quote">1 USD = '+data.fx.toFixed(5)+' CNY</div><div class="info">当前显示币种：'+esc(data.currency)+'（1 USD = '+rate.toFixed(4)+' '+esc(data.currency)+'）<br>来源 '+esc(q.source||'手动备用')+' · 报价时间 '+timeStr(q.stamp)+' · 最近同步 '+timeStr(q.checked)+'</div><div class="row"><small>历史费用口径</small>'+tabs('pricingMode',['按当前价重算','按每日保存报价'],data.pricingMode==='saved'?1:0)+'</div><div class="info">按本地日期保存首次价目表和各币种首个可用汇率，最多 120 天。缺失时使用当前值，预算以美元计算。</div></div>'+
+    '<div class="box col"><div class="row"><h2>汇率与计价模式</h2><span class="tag">'+esc(code)+' · '+mode+'</span></div><div class="quote">1 USD = '+data.fx.toFixed(5)+' CNY</div><div class="info">当前显示币种：'+esc(data.currency)+'（1 USD = '+rate.toFixed(4)+' '+esc(data.currency)+'）<br>'+esc(code)+' 来源 '+esc(detail.provider)+(detail.stamp?' · 报价时间 '+timeStr(detail.stamp):'')+(q.checked?' · 汇率表同步 '+timeStr(q.checked):'')+'</div><div class="row"><small>历史费用口径</small>'+tabs('pricingMode',['按当前价重算','按每日保存报价'],data.pricingMode==='saved'?1:0)+'</div><div class="info">按本地日期保存首次价目表和各币种首个可用汇率，最多 120 天。缺失时使用当前值，预算以美元计算。</div></div>'+
     '<div class="box col"><div class="row"><h2>OpenAI 模型价目表</h2><span class="tag">'+(g.pricingError?'离线回退':'自动 · 每小时')+'</span></div><div class="quote">'+Object.keys(tables.Standard||{}).length+' 个标准价模型</div><div class="info">版本 '+(g.catalog.checked?'OpenAI 官方 API 价目表':'内置价格表 · 2026-12-19')+'<br>最近同步 '+timeStr(g.catalog.checked)+'<br>272,000 Token 以内用短价，272,001 起用长价；推理已含在输出内，绝不重复计费。</div></div>'+
     '</div>'+
     pricingChanges()+
@@ -1320,7 +1338,7 @@ function renderPrices(selected){
     '<div class="row wrap">'+tabs('tier',modes,modes.indexOf(tier))+tabs('long',['短上下文 (≤272,000)','长上下文 (≥272,001)'],longCtx)+'</div>'+
     '<div class="box table"><div class="scroll"><table><thead><tr><th class="left">模型 · 每百万 Token（'+esc(data.currency)+'）</th><th>输入</th><th>缓存读取</th><th>写入 30 分钟</th><th>写入 12 小时</th><th>输出</th></tr></thead><tbody>'+list+'</tbody></table></div></div>'+
     '<div class="split">'+
-    '<div class="box col"><h2>API 等价费用预算（USD）</h2><small>仅作费用参考提醒，不代表账号官方限额</small><div class="formGrid"><div class="field">日预算 ($)<input id="bgDay" type="number" step="1" min="0" value="'+bc.dailyBudgetUsd+'"></div><div class="field">月预算 ($)<input id="bgMon" type="number" step="5" min="0" value="'+bc.monthlyBudgetUsd+'"></div><button class="primary" data-cmd="saveBudget">保存预算</button></div></div>'+
+    '<div class="box col"><h2>API 等价费用预算（USD）</h2><small>仅作费用参考提醒，不代表账号官方限额</small><div class="formGrid"><div class="field">日预算 ($)<input id="bgDay" type="number" step="any" min="0" max="10000000000" required value="'+bc.dailyBudgetUsd+'"></div><div class="field">月预算 ($)<input id="bgMon" type="number" step="any" min="0" max="10000000000" required value="'+bc.monthlyBudgetUsd+'"></div><button class="primary" data-cmd="saveBudget">保存预算</button></div></div>'+
     '<div class="box col"><h2>多设备脱敏汇总</h2><small>本机匿名设备键：<b>'+esc(data.deviceKey||'—')+'</b> · 已导入跨设备记录：<b>'+num(data.importedCount||0)+'</b> 条</small><div class="actions wrap"><button class="border" data-cmd="exportBundle">导出脱敏统计包</button><button class="border" data-cmd="importBundle">导入其他设备统计包</button><button class="danger" data-cmd="clearSync">清空导入缓存并停用</button></div><div class="info">仅包含去重匿名统计事件，绝不导出对话正文、凭据或完整日志。</div></div>'+
     '</div>'+
     budgetProjects(selected)+
@@ -1359,7 +1377,8 @@ function render(incremental=false){
   const themeBtn='<button class="border iconBtn" data-cmd="cycleTheme" data-tip="切换主题（当前：'+(curTheme==='light'?'浅色':curTheme==='dark'?'深色':'跟随系统')+'）">'+(curTheme==='light'?ICO.sun:curTheme==='dark'?ICO.moon:ICO.sys)+'</button>';
   $('nav').innerHTML=tabNames.map((n,i)=>'<button data-key="tab" data-i="'+i+'" class="'+(i===tabIndex?'on':'')+'">'+n+'</button>').join('');
   const curSel='<select id="curSelect" aria-label="币种">'+['USD','CNY','EUR','JPY','GBP','HKD'].map(c=>'<option value="'+c+'" '+(c===data.currency?'selected':'')+'>'+c+'</option>').join('')+'</select>';
-  $('controls').innerHTML='<button class="rate" data-key="tab" data-i="4" data-tip="'+esc((data.manual?'手动汇率':quote.source||'备用汇率')+' · '+timeStr(quote.stamp))+'">USD/CNY '+data.fx.toFixed(4)+'</button>'+curSel+themeBtn+'<button class="border iconBtn" data-cmd="refresh" '+(g.loading?'disabled':'')+'>'+ICO.refresh+(g.loading?'同步中…':'刷新')+'</button>';
+  const cny=quoteDetail(quote,'CNY');
+  $('controls').innerHTML='<button class="rate" data-key="tab" data-i="4" data-tip="'+esc(cny.provider+(cny.stamp?' · '+timeStr(cny.stamp):''))+'">USD/CNY '+data.fx.toFixed(4)+'</button>'+curSel+themeBtn+'<button class="border iconBtn" data-cmd="refresh" '+(g.loading?'disabled':'')+'>'+ICO.refresh+(g.loading?'同步中…':'刷新')+'</button>';
 
   const [start,end]=getSpan();
   filterKeys=Object.keys(dims).filter(k=>dims[k]);
@@ -1407,6 +1426,10 @@ function render(incremental=false){
     const key=$('projectLimit').value;
     if(key!==budgetKey)draft.delete('limitUsd');
     if(!draft.has('limitUsd'))$('limitUsd').value=data.budgetConfig?.projectLimits?.[key]||0;
+  }
+  const savedTier=draft.get('cpTier'),selector=$('cpTier');
+  if(selector&&savedTier&&![...selector.options].some(o=>o.value===savedTier)){
+    selector.add(new Option(savedTier,savedTier));
   }
   for(const [k,v] of draft)if($(k)){$(k).value=v;$(k).dataset.edited='1'}
   if(tabIndex===4&&draft.size)updatePreview();
@@ -1494,10 +1517,14 @@ document.addEventListener('keydown',ev=>{if(ev.target.id==='findRows'&&ev.key===
 document.addEventListener('input',ev=>{
   ev.target.setCustomValidity?.('');
   if(['findRows','cpModel','cpTier','cpIn','cpOut','cpRd','alFrom','alTo','bgDay','bgMon','ccWin','ccHi','ccLo','ccMin','limitUsd'].includes(ev.target.id))ev.target.dataset.edited='1';
-  if(['cpModel','cpTier','cpIn','cpOut','cpRd'].includes(ev.target.id))updatePreview()});
+  if(['cpModel','cpTier','cpIn','cpOut','cpRd'].includes(ev.target.id)){
+    for(const id of ['cpModel','cpTier','cpIn','cpOut','cpRd'])$(id).dataset.edited='1';
+    updatePreview();
+  }});
 document.addEventListener('change',ev=>{
   const id=ev.target.id;
   if(ev.target.dataset.dim){dims[ev.target.dataset.dim]=ev.target.value;page=taskPage=0;render();return}
+  if(id==='cpTier'){$('cpTier').setCustomValidity('');updatePreview()}
   if(id==='cyclePick'){drill=null;period=+ev.target.value<0?3:+ev.target.value;page=taskPage=0;focusSlice='';savePrefs();render()}
   else if(id==='comparison'){compareElapsed=ev.target.value==='same';render()}
   else if(id==='ctxSession'){contextSession=ev.target.value;render()}
@@ -1561,12 +1588,16 @@ document.addEventListener('click',ev=>{
   if(d.missing!=null){
     const r=missingPrices[+d.missing][0];$('cpModel').value=r.m;
     if(!Array.from($('cpTier').options).some(o=>o.value===r.s))$('cpTier').add(new Option(r.s,r.s));
-    $('cpTier').value=r.s;for(const id of ['cpIn','cpRd','cpOut'])$(id).value='';
+    $('cpTier').setCustomValidity('');$('cpTier').value=r.s;for(const id of ['cpIn','cpRd','cpOut'])$(id).value='';
     for(const id of ['cpModel','cpTier','cpIn','cpRd','cpOut'])$(id).dataset.edited='1';
     $('cpIn').focus();updatePreview();return;
   }
   if(d.cmd==='saveAlias'||d.cmd==='saveCustomPrice'){
     const alias=d.cmd==='saveAlias';
+    if(!alias&&(!$('cpTier').value.trim()||$('cpTier').value.startsWith('sk-')||
+        [...$('cpTier').value].length>128||!/^[-\p{L}\p{N}._: ()]+$/u.test($('cpTier').value))){
+      $('cpTier').setCustomValidity('请重新选择计价档位');$('cpTier').reportValidity();return;
+    }
     for(const id of alias?['alFrom','alTo']:['cpModel']){
       const field=$(id),label=field.value.trim();
       if(id==='alTo'&&!label)continue;
@@ -1580,6 +1611,13 @@ document.addEventListener('click',ev=>{
       const field=$(id),max=id==='cpIn'?400000:1000000;
       if(!field.value||+field.value<0||+field.value>max){
         field.setCustomValidity('单价需在 0 至 '+max+' 之间（含写入倍率）');field.reportValidity();return;
+      }
+    }
+  }
+  if(d.cmd==='saveBudget'){
+    for(const el of [$('bgDay'),$('bgMon')]){
+      if(!el.value.trim()||!Number.isFinite(el.valueAsNumber)||el.valueAsNumber<0||el.valueAsNumber>1e10){
+        el.setCustomValidity('请填写 0 至 100 亿美元的金额，输入 0 关闭此项预算');el.reportValidity();return;
       }
     }
   }
@@ -1608,7 +1646,7 @@ document.addEventListener('click',ev=>{
     send({action:'setAlias',from:$('alFrom')?.value||'',to:$('alTo')?.value||''});return;
   }
   if(d.cmd==='saveBudget'){
-    send({action:'setBudget',daily:Number($('bgDay')?.value||0),monthly:Number($('bgMon')?.value||0)});return;
+    send({action:'setBudget',daily:$('bgDay').valueAsNumber,monthly:$('bgMon').valueAsNumber});return;
   }
   if(d.cmd==='saveCacheCfg'){
     send({action:'setCacheConfig',windowMinutes:Number($('ccWin')?.value||5),highPct:Number($('ccHi')?.value||80),lowPct:Number($('ccLo')?.value||40),minInput:Number($('ccMin')?.value||4000)});return;

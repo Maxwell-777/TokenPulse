@@ -60,6 +60,7 @@ struct SavedQuoteInfo: Codable, Equatable {
     var fxRates: [String: Double]? = nil
     var uncachedUSD: Double? = nil
     var labels: [String:String]? = nil
+    var cacheSpread: Double? = nil
 }
 
 struct Catalog: Codable, Equatable {
@@ -328,6 +329,11 @@ final class PricingHistoryStore {
             if hist.quote.rate > 0 { rates["CNY"] = hist.quote.rate }
             rates["USD"] = 1
             let usd = cat.price(usage, model: model, tier: tier)
+            var spread:Double?
+            if usd != nil, let p=cat.lookupPrices(model:model,tier:tier) {
+                let base=p.count==10 && usage.input>272_000 ? 5 : 0
+                if p.count>base+2 && p[base+2]>=0 {spread=max(0,p[base]-p[base+2])}
+            }
             let fx = hist.quote.rate > 0 ? hist.quote.rate : fallbackFX
             return SavedQuoteInfo(
                 usd: usd,
@@ -338,7 +344,7 @@ final class PricingHistoryStore {
                 isFallback: false,
                 fxRates: rates,
                 uncachedUSD: cat.uncachedEquivalentPrice(usage, model: model, tier: tier),
-                labels: Dictionary(uniqueKeysWithValues:rates.keys.map{($0,hist.quote.label($0))})
+                labels: Dictionary(uniqueKeysWithValues:rates.keys.map{($0,hist.quote.label($0))}), cacheSpread:spread
             )
         }
         // Fallback to current pricing when no historical snapshot existed at record time
@@ -433,7 +439,7 @@ final class Feed {
     }
 
     func setCustomPrice(model: String, tier: String, values: [Double]) {
-        guard Self.validLabel(model), Self.validLabel(Catalog.tier(tier)), Self.validQuote(values) else { return }
+        guard Self.validLabel(model), !tier.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty, Self.validLabel(tier), Self.validLabel(Catalog.tier(tier)), Self.validQuote(values) else { return }
         let tKey = Catalog.tier(tier)
         market.catalog.overrides.customTables[tKey, default: [:]][model] = values
         saveOverrides()

@@ -196,7 +196,7 @@ final class Insights: NSObject, WKScriptMessageHandler, WKNavigationDelegate, NS
             if let key = dict["poolKey"] as? String { model.onSelectPool?(key) }
         case "setCustomPrice":
             if let mName = dict["model"] as? String, !mName.isEmpty,
-               let tier = dict["tier"] as? String,
+               let tier = dict["tier"] as? String, Feed.validLabel(tier),
                let inp = numberValue(dict["input"]), let out = numberValue(dict["output"]),
                let rd = numberValue(dict["cached"]),
                inp >= 0, out >= 0, rd >= 0 {
@@ -209,11 +209,10 @@ final class Insights: NSObject, WKScriptMessageHandler, WKNavigationDelegate, NS
                 model.onSetAlias?(from, to)
             }
         case "setBudget":
-            let daily = max(0, numberValue(dict["daily"]) ?? 0)
-            let monthly = max(0, numberValue(dict["monthly"]) ?? 0)
-            guard daily.isFinite, monthly.isFinite else { return }
+            guard let daily=numberValue(dict["daily"]), let monthly=numberValue(dict["monthly"]) else {return}
             var config = model.budgetConfig
             config.dailyBudgetUsd = daily; config.monthlyBudgetUsd = monthly
+            guard config.validAmounts else {return}
             model.budgetConfig = config
         case "projectBudget":
             guard let key = dict["key"] as? String, let amount = numberValue(dict["usd"]),
@@ -280,6 +279,9 @@ final class Insights: NSObject, WKScriptMessageHandler, WKNavigationDelegate, NS
         return current
     }
     private func settingsJSON() -> String? {
+        if syncManager.state.batches.values.contains(where: {$0.kind=="设备 v2"}) {
+            syncManager.updateLocal(model.snap.entries,revision:model.snap.revision)
+        }
         let settings = DisplaySettings(
             sources:syncManager.rows,scanTime:scan.scanTime,addedRecords:scan.addedRecords,skippedFiles:scan.skippedFiles,sharing:!syncManager.sharedDirectory.isEmpty,codexOn:model.sourceConfig.codexEnabled,
             rapidEnabled:model.alertConfig.rapid==true && model.alertConfig.enabled && model.alertConfig.notify5h,

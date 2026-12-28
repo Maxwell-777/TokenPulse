@@ -66,10 +66,13 @@ enum CacheAnalyzer {
 
                 // Transparent extra cost estimate: compare actual vs if curr had maintained prevHit (or highHitThreshold)
                 var extraUsd: Double? = nil
-                if let actual = curr.fee, let uncached = curr.ufee, curr.c > 0 {
+                if let spread = curr.savedCacheSpread {
+                    let lost = max(0, Int(Double(curr.i) * prevHit) - curr.c)
+                    extraUsd = Double(lost) * spread / 1_000_000
+                } else if let actual = curr.fee, let uncached = curr.ufee, !curr.sfb, curr.c > 0 {
                     let lost = max(0, Int(Double(curr.i) * prevHit) - curr.c)
                     extraUsd = Double(lost) * max(0, uncached - actual) / Double(curr.c)
-                } else if curr.fxs == nil, let prices = catalog.lookupPrices(model: curr.m, tier: curr.s) {
+                } else if curr.fxs == nil, !curr.sfb, let prices = catalog.lookupPrices(model: curr.m, tier: curr.s) {
                     let off = prices.count == 10 && curr.i > 272_000 ? 5 : 0
                     if prices.count >= off + 3 && prices[off] >= 0 && prices[off + 2] >= 0 {
                         let expectedCached = Int(Double(curr.i) * prevHit)
@@ -383,6 +386,9 @@ enum SanitizedExporter {
 // MARK: - P2 Budget & Cache Savings Forecast
 
 struct BudgetConfig: Codable, Equatable {
+    var validAmounts:Bool {
+        [dailyBudgetUsd,monthlyBudgetUsd].allSatisfy { (0...1e10).contains($0) }
+    }
     var dailyBudgetUsd: Double = 0      // 0 = disabled
     var monthlyBudgetUsd: Double = 0    // 0 = disabled
     var projectLimits: [String: Double]? = nil // per calendar month in USD
@@ -486,7 +492,7 @@ struct DiagnosticsReport: Codable, Equatable {
         let freshness: Double? = snap.updated == .distantPast ? nil : max(0, now - snap.updated.timeIntervalSince1970)
         let pricingStale = market.pricingError || (market.catalog.checked > 0 && now - market.catalog.checked > 7200)
         let fxStale = market.fxError || (market.quote.checked > 0 && now - market.quote.checked > 3600)
-        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.3.2"
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.3.3"
         return DiagnosticsReport(
             appVersion: ver,
             generatedAt: now,

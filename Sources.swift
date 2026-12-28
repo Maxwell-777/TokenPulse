@@ -89,6 +89,8 @@ struct SourceBatch: Codable,Equatable {
     var key:String, kind:String, stamp:Double, events:[PulseEvent]
     var skipped=0, reason="", paused=false, added=0, duplicates=0
     var synced=Date().timeIntervalSince1970
+    // Transient scanner state. Never replace a longer snapshot with a partial write.
+    var incompleteTail:Bool?
     var first:Double? {events.lazy.map(\.timestamp).min()}
     var last:Double? {events.lazy.map(\.timestamp).max()}
 }
@@ -96,7 +98,9 @@ struct SourceBatch: Codable,Equatable {
 struct SourceRow:Encodable {
     var key:String,kind:String,paused:Bool,synced:Double,first:Double?,last:Double?
     var count:Int,added:Int,duplicates:Int,skipped:Int,reason:String
-    init(_ b:SourceBatch) {
+    var canUndo:Bool
+    init(_ b:SourceBatch, canUndo:Bool) {
+        self.canUndo=canUndo
         key=b.key;kind=b.kind;paused=b.paused;synced=b.synced;first=b.first;last=b.last
         count=b.events.count;added=b.added;duplicates=b.duplicates;skipped=b.skipped;reason=b.reason
     }
@@ -107,6 +111,7 @@ struct ImportStore:Codable {
     var undo=[String:SourceBatch]()
     var ignored=Set<String>()
     var paths=[String:String]() // local only; never in published snapshots or settings exports
+    var undoPaths:[String:String]? // optional for pre-2.3.3 caches
     var migrated=false
 }
 
@@ -115,11 +120,19 @@ struct MergeResult {
     var conflicts=[PulseEvent]()
     var duplicateCount=0
     var peers=[String:[String]]()
-    init(_ batches:[String:SourceBatch], local:Set<String>) {
+    init(_ batches:[String:SourceBatch], local:[String:Entry]) {
         var uncertain=[String:String]()
         for key in batches.keys.sorted() {
             for e in batches[key]!.events {
-                if local.contains(e.eventHash) {duplicateCount+=1;continue}
+                if let row=local[e.eventHash] {
+                    // Request IDs are anonymized again on import. Compare like-for-like metering fields.
+                    if row.i != e.inputTokens || row.o != e.outputTokens || row.c != e.cachedTokens ||
+                        row.w != e.cacheWriteTokens || row.a != e.reasoningTokens ||
+                        EventID.label(row.m) != e.model || EventID.label(row.s) != e.tier || row.t != e.timestamp {
+                        conflicts.append(e)
+                    } else { duplicateCount+=1 }
+                    continue
+                }
                 if let other=events[e.eventHash] {
                     if other.inputTokens != e.inputTokens || other.outputTokens != e.outputTokens ||
                         other.cachedTokens != e.cachedTokens || other.cacheWriteTokens != e.cacheWriteTokens ||
@@ -150,13 +163,14 @@ final class SyncManager {
     private let defaults:UserDefaults
     private let file:URL
     private(set) var state=ImportStore()
-    private(set) var result=MergeResult([:],local:[])
-    private(set) var local=Set<String>()
+    private(set) var result=MergeResult([:],local:[:])
+    private var local=[String:Entry]()
+    private var localRevision:Int?
     private(set) var issue=""
     let deviceKey:String
     var importedEvents:[String:PulseEvent] {result.events}
     var sharedDirectory:String { didSet {defaults.set(sharedDirectory,forKey:"share230")} }
-    var rows:[SourceRow] { state.batches.values.sorted{$0.key<$1.key}.map(SourceRow.init) }
+    var rows:[SourceRow] { state.batches.values.sorted{$0.key<$1.key}.map { SourceRow($0,canUndo:state.undo[$0.key] != nil) } }
 
     init(defaults:UserDefaults = .standard, root:URL?=nil) {
         self.defaults=defaults
@@ -195,16 +209,30 @@ final class SyncManager {
         }catch {issue="导入库无法读取，已保留原文件";locked=true;sharedDirectory=""}
     }
     private var locked=false
-    private func persist(_ next:ImportStore) throws {
+    private func persist(_ next:ImportStore, removing:Bool=false) throws {
         guard !locked else {throw SourceFailure(issue)}
         let bytes=try JSONEncoder().encode(next)
-        if FileManager.default.fileExists(atPath:file.path) {
+        if removing {
+            // Rebuild recovery data from the surviving sources, including their undo versions.
+            let damaged=file.appendingPathExtension("damaged")
+            if FileManager.default.fileExists(atPath:damaged.path) { try FileManager.default.removeItem(at:damaged) }
+            try bytes.write(to:file.appendingPathExtension("bak"),options:.atomic)
+            defaults.removeObject(forKey:"tokenpulse_imported_events_v1")
+        } else if FileManager.default.fileExists(atPath:file.path) {
             try Data(contentsOf:file).write(to:file.appendingPathExtension("bak"),options:.atomic)
         }
         try bytes.write(to:file,options:.atomic)
         state=next;result=MergeResult(next.batches,local:local)
     }
-    func updateLocal(_ ids:Set<String>){local=ids;result=MergeResult(state.batches,local:local)}
+    func updateLocal(_ entries:[Entry], revision:Int?=nil) {
+        if let revision, localRevision==revision {return}
+        localRevision=revision
+        local.removeAll(keepingCapacity:true)
+        for row in entries where row.dev==nil && row.prod=="codex" {
+            local[EventID.local(row)]=row
+        }
+        result=MergeResult(state.batches,local:local)
+    }
     static func bundle(_ entries:[Entry],device:String,now:Double) -> PulseSyncBundle {
         var seen=Set<String>(), events=[PulseEvent]()
         for e in entries where e.dev==nil && e.prod=="codex" {
@@ -249,6 +277,9 @@ final class SyncManager {
         if b.events.isEmpty && b.skipped>0 {throw SourceFailure("未发现有效记录，保留上次结果")}
         if let old=next[b.key] {
             guard b.stamp>=old.stamp || ["Claude Code","JSONL"].contains(b.kind) else { throw SourceFailure("快照早于已保存版本") }
+            if b.incompleteTail==true && b.events.count<old.events.count {
+                throw SourceFailure("末行尚未写完，保留上次完整快照")
+            }
             if b.events.isEmpty && !old.events.isEmpty {throw SourceFailure("空快照，保留上次结果")}
             if (b.kind=="设备 v2" || b.kind.hasPrefix("Antigravity")) && b.stamp==old.stamp && old.events != b.events {throw SourceFailure("同一时间戳存在不同版本")}
         }
@@ -261,10 +292,16 @@ final class SyncManager {
     }
     @discardableResult func accept(_ input:SourceBatch,path:String?=nil,automatic:Bool=false) throws -> Int {
         if automatic && (state.ignored.contains(input.key) || state.batches[input.key]?.paused==true){return 0}
+        if automatic, input.incompleteTail==true, let old=state.batches[input.key],
+           input.events.count<old.events.count {return 0}
         let (b,_)=try preview(input)
         var next=state
         let old=next.batches[b.key]
-        if let old,old.events != b.events {next.undo[b.key]=old}
+        if let old, old.events != b.events || (path != nil && path != next.paths[b.key]) {
+            next.undo[b.key]=old
+            if next.undoPaths==nil {next.undoPaths=[:]}
+            next.undoPaths?[b.key]=next.paths[b.key]
+        }
         if old?.stamp==b.stamp && old?.events==b.events && old?.paused==false && automatic{return 0}
         next.ignored.remove(b.key);next.batches[b.key]=b
         if let path {next.paths[b.key]=path}
@@ -279,16 +316,22 @@ final class SyncManager {
         var next=state
         guard var b=next.batches[key] else {return}
         if action=="pause" {b.paused.toggle();next.batches[key]=b}
-        else if action=="undo",var prior=next.undo.removeValue(forKey:key) {
+        else if action=="undo" {
+            guard var prior=next.undo.removeValue(forKey:key) else {return}
             prior.paused=true;next.batches[key]=prior
-        } else {
+            // Older caches lack a path for the prior version. Do not reuse an unverified file.
+            next.paths[key]=next.undoPaths?.removeValue(forKey:key)
+        } else if action=="remove" {
             next.ignored.insert(key);next.undo[key]=nil;next.batches[key]=nil;next.paths[key]=nil
-        }
-        try persist(next)
+            next.undoPaths?[key]=nil
+        } else {return}
+        try persist(next,removing:action=="remove")
     }
-    func records()->[Record] {
-        importedEvents.values.map { e in
-            var r=e.record;r.peers=result.peers[e.eventHash];return r
+    func records(forLedger:Bool=false)->[Record] {
+        // Ledger masks local IDs at snapshot time, so a later native deletion can unmask a peer.
+        let merged = forLedger && !local.isEmpty ? MergeResult(state.batches,local:[:]) : result
+        return merged.events.values.map { e in
+            var r=e.record;r.peers=merged.peers[e.eventHash];return r
         }
     }
     func clearCacheAndDisable(){
@@ -316,14 +359,14 @@ enum SourceReader {
     }
     static func agy(_ data:Data,now:Double=Date().timeIntervalSince1970) throws -> SourceBatch {
         guard data.count<=128*1024*1024,let dict=try JSONSerialization.jsonObject(with:data) as? Fields,
-              dict["format"] as? String=="agy-powertools-usage-sync",dict["schemaVersion"] as? Int==1,
+              dict["format"] as? String=="agy-powertools-usage-sync",numberValue(dict["schemaVersion"])==1,
               let rows=dict["requests"] as? [Fields],rows.count<=250000 else {throw SourceFailure("需要 agy-powertools-usage-sync v1 快照，最多 25 万条")}
         let key=EventID.token((dict["deviceId"] as? String).flatMap{$0.isEmpty ? nil:$0} ?? "unknown","agy")
-        var b=SourceBatch(key:key,kind:"Antigravity · 实验",stamp:((dict["updatedAtMs"] ?? dict["generatedAtMs"]) as? Double).map{$0/1000} ?? now,events:[])
+        var b=SourceBatch(key:key,kind:"Antigravity · 实验",stamp:numberValue(dict["updatedAtMs"] ?? dict["generatedAtMs"]).map{$0/1000} ?? now,events:[])
         guard b.stamp>0,b.stamp<=now+300 else {throw SourceFailure("快照时间异常")}
         for r in rows {
-            func ms(_ k:String)->Double? {(r[k] as? Double).map{$0/1000}}
-            func count(_ k:String)->Int { r[k] == nil ? 0 : ((r[k] as? Int).flatMap{(0...1_000_000_000).contains($0) ? $0:nil} ?? -1) }
+            func ms(_ k:String)->Double? {numberValue(r[k]).map{$0/1000}}
+            func count(_ k:String)->Int { r[k] == nil ? 0 : (integerValue(r[k]).flatMap{(0...1_000_000_000).contains($0) ? $0:nil} ?? -1) }
             let i=count("inputTokens"), c=count("cacheReadTokens"),o=count("outputTokens"),a=count("thinkingTokens")
             guard let id=r["id"] as? String,!id.isEmpty,let t=ms("timestampMs"),i>=0,c>=0,o>=0,a>=0 else {b.skipped+=1;continue}
             let status=r["status"] as? String ?? "record"
@@ -337,12 +380,12 @@ enum SourceReader {
                              duration:ms("durationMs") ?? 0,result:error && i+c+o==0 ? "error":"usage",
                              sessionKey:EventID.token(r["conversationId"] as? String ?? "","s"),project:EventID.token(project,"p"),
                              source:["ide","cli","acp","antigravity","other","cascade"].contains(source) ? source:"Antigravity")
-            e.ttft=ms("ttftMs");e.stream=ms("streamingMs");e.step=r["stepIndex"] as? Int
+            e.ttft=ms("ttftMs");e.stream=ms("streamingMs");e.step=integerValue(r["stepIndex"])
             e.request=EventID.token(id,"r");e.ridEvidence="direct"
             e.response=EventID.label(r["responseModel"] as? String ?? "",fallback:"")
             if e.response != "" {e.evidence="direct"}
             e.status=error ? "error" : (["success","ok"].contains(status) ? "success":"recorded")
-            e.retries=(r["retries"] as? [Any])?.count ?? (r["retries"] as? Int)
+            e.retries=(r["retries"] as? [Any])?.count ?? integerValue(r["retries"])
             if e.valid(now:now){b.events.append(e)}else{b.skipped+=1}
         }
         if b.skipped>0 {b.reason="无效 ID、未来时间或数量异常"}
@@ -355,6 +398,7 @@ final class ExternalSourceScanner {
     private struct Cursor {
         var inode:UInt64=0,size:UInt64=0,offset:UInt64=0,modified:Date?,anchor=Data()
         var rows=[PulseEvent](),skips=0
+        var head=Data()
         var nextDue = Double.infinity
         mutating func append(_ event:PulseEvent, now:Double) {
             rows.append(event)
@@ -388,6 +432,10 @@ final class ExternalSourceScanner {
                 if c.offset>0 {
                     try handle.seek(toOffset:c.offset-UInt64(c.anchor.count))
                     if try handle.read(upToCount:c.anchor.count) != c.anchor {c=Cursor()}
+                    else if !c.head.isEmpty {
+                        try handle.seek(toOffset:0)
+                        if try handle.read(upToCount:c.head.count) != c.head {c=Cursor()}
+                    }
                 }
                 try handle.seek(toOffset:c.offset)
                 let before=c.offset
@@ -410,6 +458,8 @@ final class ExternalSourceScanner {
                 if c.offset==before && !bytes.isEmpty && c.rows.isEmpty {throw SourceFailure("未找到完整记录")}
                 let n=Int(min(128,c.offset));try handle.seek(toOffset:c.offset-UInt64(n))
                 c.anchor=try handle.read(upToCount:n) ?? Data()
+                try handle.seek(toOffset:0)
+                c.head=try handle.read(upToCount:Int(min(1024,c.offset))) ?? Data()
                 c.size=size;c.inode=inode;c.modified=m
                 files[file.path]=c
             }
@@ -420,6 +470,7 @@ final class ExternalSourceScanner {
             }
             if c.nextDue.isFinite { b.events += c.rows.filter { $0.timestamp <= now } }
             else { b.events += c.rows }
+            if c.offset < c.size {b.incompleteTail=true}
             b.skipped += c.skips
         }
         if b.skipped>0 {b.reason="非用量行或字段无效"}

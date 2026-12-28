@@ -133,6 +133,7 @@ struct Entry: Codable, Equatable {
     let sfee: Double?     // saved historical USD quote
     let sfb: Bool         // saved quote is fallback
     let sver: String      // saved rate version label
+    let savedCacheSpread:Double?
     let ufee: Double?     // hypothetical uncached USD cost (for cache savings estimate)
 
     init(_ v: Record, currentCatalog: Catalog? = nil, savedInfo: SavedQuoteInfo? = nil, useSaved: Bool = false) {
@@ -172,6 +173,7 @@ struct Entry: Codable, Equatable {
         streamSeconds = v.streamSeconds
         pool = v.quotaPool
         fxs = useSaved ? savedInfo?.fxRates : nil
+        savedCacheSpread = useSaved ? savedInfo?.cacheSpread : nil
         sfee = savedInfo?.usd
         sfb = useSaved && (savedInfo?.isFallback ?? true)
         let custom=currentCatalog?.overrides.customTables[s]?[m] != nil
@@ -241,10 +243,9 @@ func extractIntDict(_ any: Any?) -> [String: Int]? {
     guard let dict = any as? Fields else { return nil }
     var res = [String: Int]()
     for (k, v) in dict {
-        if let i = v as? Int { res[k] = i }
-        else if let d = numberValue(v), d.isFinite { res[k] = Int(d.rounded()) }
+        if let n=numberValue(v), let i=Int(exactly:n.rounded()) {res[k]=i}
     }
-    return res
+    return !dict.isEmpty && res.isEmpty ? nil : res
 }
 
 final class Rollout {
@@ -255,6 +256,7 @@ final class Rollout {
     var anchor: SHA256.Digest?
     var pendingQuota = [QuotaEventSample]()
     private var failedTurns = Set<String>()
+    private var seenFailures = Set<SHA256.Digest>()
     var changed = Date.distantPast
 
     func fingerprint(_ url: URL) throws -> SHA256.Digest? {
@@ -266,7 +268,16 @@ final class Rollout {
         guard let bytes = try handle.read(upToCount: length), bytes.count == length else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        return SHA256.hash(data: bytes)
+        var hash=SHA256()
+        if offset>UInt64(length) {
+            try handle.seek(toOffset:0)
+            guard let head=try handle.read(upToCount:length),head.count==length else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            hash.update(data:head)
+        }
+        hash.update(data:bytes)
+        return hash.finalize()
     }
     var effort = "", first: Int? = nil, taskStart = 0.0
     var model = "", tier = "", previous = [String: Int]()
@@ -477,13 +488,39 @@ final class Rollout {
             let rawType = p["type"] as? String ?? "unknown"
             let detail = (p["reason"] as? String) ?? (p["message"] as? String) ?? (p["error"] as? String) ?? ""
             let state = classifyOutcome(rawType: rawType, detail: detail)
-            if !currentTurnId.isEmpty && (state == "error" || state == "rate_limit") {
-                failedTurns.insert(currentTurnId)
+            let target=(p["turn_id"] as? String).flatMap { $0.isEmpty ? nil : anonKey($0,prefix:"t") } ?? currentTurnId
+            // Hash the canonical payload, including request and retry step, without retaining text.
+            if let payload=try? JSONSerialization.data(withJSONObject:p,options:.sortedKeys) {
+                var digest=SHA256()
+                digest.update(data:Data("\(target)|\(ts)|".utf8))
+                digest.update(data:payload)
+                guard seenFailures.insert(digest.finalize()).inserted else {return}
+            }
+            if !target.isEmpty && (state == "error" || state == "rate_limit") {
+                failedTurns.insert(target)
+            }
+            let rid=(p["request_id"] as? String) ?? (p["response_id"] as? String) ?? ""
+            if target != currentTurnId {
+                // A late event must not borrow metadata or reset the active turn's clocks.
+                let turn=turns[target]
+                var rec=Record(when:date,model:turn?.model ?? "",tier:turn?.tier ?? "",effort:turn?.effort ?? "",
+                               duration:max(0,time-(turn?.start ?? time)),result:state,amount:Usage())
+                rec.turnId=target;rec.rootTurnId=turn?.root ?? ""
+                rec.sessionKey=turn?.sid ?? sessionKey;rec.parentSessionKey=turn?.parent ?? parentSessionKey
+                rec.project=turn?.project ?? project;rec.projectKey=turn?.projectKey ?? projectKey
+                rec.source=turn?.source ?? source;rec.product="codex";rec.requestModel=rec.model
+                if !rid.isEmpty {rec.requestId=anonKey(rid,prefix:"r")}
+                events.append(rec)
+                if var t=turn, t.end==nil {
+                    t.last=max(t.last,time)
+                    if rawType=="turn_aborted" {t.end=time;t.state="stop"}
+                    else if state=="error" || state=="rate_limit" {t.state="error"}
+                    turns[target]=t
+                }
+                return
             }
             var rec = makeNonUsageRecord(date: date, time: time, result: state)
-            if let rid = (p["request_id"] as? String) ?? (p["response_id"] as? String), !rid.isEmpty {
-                rec.requestId = anonKey(rid, prefix: "r")
-            }
+            if !rid.isEmpty {rec.requestId=anonKey(rid,prefix:"r")}
             events.append(rec)
             if rawType == "turn_aborted" {
                 touch(time, end: "stop")
@@ -733,7 +770,7 @@ final class Ledger {
 
     /// Scans sessions & archived_sessions. Returns newly ingested quota updates for live alert evaluation.
     @discardableResult
-    func scan(persistQuota: Bool = true, background: Bool = false, now: Double = Date().timeIntervalSince1970) -> [(pool: QuotaPoolSnapshot, window: QuotaWindowSnapshot, previous: QuotaWindowSnapshot?)] {
+    func scan(persistQuota: Bool = true, background: Bool = false, force: Bool = false, now: Double = Date().timeIntervalSince1970) -> [(pool: QuotaPoolSnapshot, window: QuotaWindowSnapshot, previous: QuotaWindowSnapshot?)] {
         let priorRecords=files.values.reduce(0){$0+$1.events.count}
         errors = 0
         skippedFiles=0
@@ -794,9 +831,9 @@ final class Ledger {
             do {
                 var f = files[key] ?? Rollout(fileKey: key)
                 let missingAnchor = f.offset > 0 && f.anchor == nil
-                let changed = missingAnchor || f.inode != cand.inode || f.observedSize != cand.bytes || f.changed != cand.mtime
+                let changed = force || missingAnchor || f.inode != cand.inode || f.observedSize != cand.bytes || f.changed != cand.mtime
                 if changed {
-                    var reset = missingAnchor || f.inode != cand.inode || cand.bytes <= f.observedSize || cand.isZst
+                    var reset = force || missingAnchor || f.inode != cand.inode || cand.bytes <= f.observedSize || cand.isZst
                     if !reset && f.offset > 0 {
                         reset = try f.fingerprint(cand.url) != f.anchor
                     }

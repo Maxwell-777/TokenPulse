@@ -42,7 +42,7 @@ import SQLite3
         let projectRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let fixturesDir = projectRoot.appendingPathComponent("fixtures")
 
-        print("=== TokenPulse 2.3.2 Offline Regression & Benchmark Suite ===")
+        print("=== TokenPulse 2.3.3 Offline Regression & Benchmark Suite ===")
 
         try testLegacyPricingAndBoundaries()
         try testFixture01Thresholds(fixturesDir)
@@ -56,6 +56,7 @@ import SQLite3
         try test230()
         try test231()
         try test232()
+        try test233()
         try testP1_13PerformanceBenchmarks()
 
         print("ALL CHECKS PASSED (\(passed) assertions verified).")
@@ -764,6 +765,129 @@ import SQLite3
         print("  [PASS] 2.1.1 quota cycles, persistent clear, retry, historical totals and exact exports")
     }
 
+    static func test233() throws {
+        let (root,sessions,_,suite)=try makeTempRoot()
+        defer {cleanup(root)}
+        let now=floor(Date().timeIntervalSince1970)-100
+        let model="gpt-6.3-astra"
+        let fields=try JSONSerialization.jsonObject(with:Data(#"{"a":true,"b":false,"zero":0,"one":1}"#.utf8)) as! Fields
+        expect(extractIntDict(fields)==["zero":0,"one":1],"JSON booleans cannot become token counts")
+        expect(QuotaParser.parseRateLimits(["primary":["used_percent":fields["a"]!]],sampledAt:now,accountKey:nil)==nil,"invalid percent")
+        expect(!BudgetConfig(dailyBudgetUsd:1e10+1,monthlyBudgetUsd:1).validAmounts && BudgetConfig(dailyBudgetUsd:0,monthlyBudgetUsd:1e10).validAmounts,"budget bounds")
+        let feed=Feed(defaults:suite)
+        feed.setCustomPrice(model:model,tier:"Standard",values:[2,8,1])
+        feed.setCustomPrice(model:model,tier:"",values:[3,6,1])
+        feed.setCustomPrice(model:model,tier:"未知",values:[3,6,1])
+        feed.setAlias(from:"alpha",to:"beta")
+        feed.setAlias(from:"beta",to:model)
+        expect(feed.market.catalog.lookupPrices(model:"alpha",tier:"Standard")?.first==2 &&
+               feed.market.catalog.lookupPrices(model:"alpha",tier:"未知")?.first==3,"tier isolation and alias chain")
+
+        let fmt=ISO8601DateFormatter()
+        func line(_ type:String,_ sec:Int,_ extra:Fields=[:]) throws -> Data {
+            var p=extra;p["type"]=type
+            return try jsonLine(["type":"event_msg","payload":p,"timestamp":fmt.string(from:Date(timeIntervalSince1970:now+Double(sec)))])
+        }
+        func usage(_ n:Int,_ sec:Int) throws ->Data {
+            let u=["input_tokens":n,"output_tokens":3]
+            return try line("token_count",sec,["info":["total_token_usage":u,"last_token_usage":u]])
+        }
+        let r=Rollout(fileKey:"sample")
+        let failure=try line("error",3,["turn_id":"a","request_id":"first"])
+        let messages=try [line("task_started",0,["turn_id":"a"]),usage(10,1),line("task_started",2,["turn_id":"b"]),
+                          failure,failure,line("error",3,["turn_id":"a","request_id":"second"]),
+                          line("retry",4,["turn_id":"a"]),line("rate_limit_exceeded",5,["turn_id":"a"]),
+                          line("turn_aborted",6,["turn_id":"a"]),usage(15,7)]
+        messages.forEach { r.ingest($0) }
+        let a=anonKey("a",prefix:"t"), b=anonKey("b",prefix:"t")
+        expect(r.turns[a]?.state=="stop" && r.turns[b]?.state=="running" && r.events.last?.turnId==b,"late abort ownership")
+        expect(r.events.filter{$0.result=="error"}.count==2 && r.events.dropLast().allSatisfy{$0.turnId==a},"distinct failures only")
+        let ledger=Ledger(root,quotaStore:QuotaStore(defaults:suite,loadPersisted:false))
+        let file=sessions.appendingPathComponent("rollout-example.jsonl")
+        let pad=try line("thread_settings_applied",2,["padding":String(repeating:"x",count:1500)])
+        try (usage(10,1)+pad).write(to:file)
+        ledger.scan(persistQuota:false)
+        let h=try FileHandle(forWritingTo:file)
+        try h.truncate(atOffset:0)
+        try h.write(contentsOf:usage(80,1)+pad+usage(95,3));try h.close()
+        ledger.scan(persistQuota:false,background:true)
+        let incremental=ledger.snapshot(Date()).entries
+        ledger.scan(persistQuota:false,force:true)
+        expect(incremental.map(\.i).sorted()==[80,95] && incremental==ledger.snapshot(Date()).entries,"rewrite with identical tail and forced replay")
+
+        var row=Record(when:Date(timeIntervalSince1970:now),model:model,tier:"Standard",effort:"",duration:1,result:"usage",amount:Usage(["input_tokens":1000],model,"Standard"))
+        row.sessionKey="test";row.turnId="t";row.step=1
+        let peer=SyncManager.bundle([Entry(row)],device:"dev-12345678",now:now)
+        var batch=try SyncManager.decode(JSONEncoder().encode(peer),own:"local")!
+        let cache=root.appendingPathComponent("cache")
+        let store=SyncManager(defaults:suite,root:cache)
+        store.updateLocal([Entry(row)])
+        try store.accept(batch,path:"a.json")
+        expect(store.result.duplicateCount==1 && store.result.conflicts.isEmpty,"identical peer")
+        batch.events[0].inputTokens=5000;batch.stamp+=1
+        try store.accept(batch,path:"b.json")
+        expect(store.result.conflicts.count==1 && store.result.duplicateCount==0 && store.records().isEmpty,"native conflict excluded")
+        let resumed=SyncManager(defaults:suite,root:cache)
+        expect(resumed.rows[0].canUndo,"undo survives relaunch")
+        for _ in 0..<2 {try resumed.change(batch.key,action:"undo")}
+        expect(resumed.records().first?.amount.total==1000 && resumed.state.paths[batch.key]=="a.json" && !resumed.rows[0].canUndo && resumed.rows[0].paused,"safe repeated undo")
+        let json=root.appendingPathComponent("sample.jsonl")
+        let scanner=ExternalSourceScanner()
+        let x=try JSONEncoder().encode(batch.events[0])
+        var other=batch.events[0];other.eventHash="different"
+        let y=try JSONEncoder().encode(other)
+        try (x+Data([10])+y).write(to:json)
+        let full=try scanner.scan(json)
+        try resumed.accept(full,path:"sample.jsonl")
+        try (x+Data([10])+y.prefix(60)).write(to:json)
+        try resumed.accept(scanner.scan(json),automatic:true)
+        expect(resumed.state.batches[full.key]?.events.count==2,"partial replacement blocked")
+        try x.write(to:json)
+        try resumed.accept(scanner.scan(json),automatic:true)
+        expect(resumed.state.batches[full.key]?.events.count==1,"complete shorter file without newline")
+        try resumed.change(batch.key,action:"remove")
+        try Data("{".utf8).write(to:cache.appendingPathComponent("imports-v2.json"))
+        let restored=SyncManager(defaults:suite,root:cache)
+        expect(restored.rows.count==1 && restored.rows[0].key==full.key && restored.rows[0].canUndo && restored.state.paths[batch.key]==nil && restored.state.undo[batch.key]==nil,"selective recovery")
+        let bytes=try Data(contentsOf:json)
+        expect(bytes==x,"external source unchanged")
+
+        let cat=Catalog.builtIn
+        let day=PricingHistoryStore.dayKey(for:now)
+        let quote=Quote(rate:7)
+        let days=[day:MarketSnapshotRecord(dayKey:day,catalog:cat,quote:quote,savedAt:now)]
+        let rows=[9000,0].map { hits -> Entry in
+            var item=row
+            item.amount=Usage(["input_tokens":10000,"cached_input_tokens":hits],model,"Standard")
+            let info=PricingHistoryStore.quoteInfo(days:days,for:item.amount,model:model,tier:"Standard",at:now,currentCatalog:Catalog(),currentQuote:quote,fallbackFX:7)
+            return Entry(item,currentCatalog:Catalog(),savedInfo:info,useSaved:true)
+        }
+        let drop=CacheAnalyzer.analyze(entries:rows,config:CacheAnomalyConfig(),catalog:Catalog())
+        close(drop.first?.estimatedExtraUsd ?? -1,0.0684,"saved spread at zero cache hits")
+        var fallback=rows
+        let missing=PricingHistoryStore.quoteInfo(days:[:],for:row.amount,model:model,tier:"Standard",at:now,currentCatalog:cat,currentQuote:quote,fallbackFX:7)
+        row.amount=Usage(["input_tokens":10000],model,"Standard")
+        fallback[1]=Entry(row,currentCatalog:cat,savedInfo:missing,useSaved:true)
+        let unavailable=CacheAnalyzer.analyze(entries:fallback,config:CacheAnomalyConfig(),catalog:cat)
+        expect(unavailable.count==1 && unavailable[0].estimatedExtraUsd==nil,"no historical estimate without saved prices")
+        let points=(0..<2301).flatMap { i -> [QuotaHistoryPoint] in
+            ["5h","7d"].map { k in
+                QuotaHistoryPoint(t:Double(i*6),poolKey:"p",kindKey:k,usedPercent:10,remainingPercent:90,resetsAt:20000,windowMinutes:k=="5h" ? 300:10080)
+            }
+        }
+        var history=Array(points.prefix(4000))
+        for j in stride(from:4000,to:points.count,by:2) {
+            history += points[j...j+1]
+            history=QuotaStore.bounded(history,limit:4000)
+        }
+        let bulk=QuotaStore.bounded(points,limit:4000)
+        for k in ["5h","7d"] {
+            let ts=history.filter{$0.kindKey==k}.map(\.t)
+            expect(ts.count==2000 && ts==bulk.filter{$0.kindKey==k}.map(\.t) && zip(ts,ts.dropFirst()).allSatisfy{$1-$0<=12},"balanced replay "+k)
+        }
+        print("  [PASS] 2.3.3 pricing, history, late events, source recovery and merge conflicts")
+    }
+
     // MARK: - 2.3.2 maintenance regressions
 
     static func test232() throws {
@@ -1141,7 +1265,7 @@ extension Checks {
         expect(manager.makeBundle(from:manager.records().map{Entry($0)}).events.isEmpty,"no republish")
         let akey=EventID.token(a.deviceKey,"dev")
         try manager.change(akey,action:"remove");expect(manager.records().count==4,"keep other source")
-        manager.updateLocal([EventID.local(first)]);expect(manager.records().count==3,"native priority")
+        manager.updateLocal([first]);expect(manager.records().count==3,"native priority")
         manager.updateLocal([])
         var edited=b;edited.exportedAt+=10;edited.events.removeLast()
         try manager.importBundle(JSONEncoder().encode(edited))
@@ -1165,7 +1289,9 @@ extension Checks {
         let legacy=SyncManager(defaults:prefs,root:old)
         expect(legacy.records().count==1 && legacy.records()[0].turnId.isEmpty,"legacy preferences migrate without inventing turn")
         try legacy.change(legacy.rows[0].key,action:"undo")
-        expect(legacy.records().isEmpty && prefs.data(forKey:"tokenpulse_imported_events_v1") != nil,"legacy undo retains backup")
+        expect(legacy.records().count==1 && !legacy.rows[0].canUndo,"no prior version is a safe no-op")
+        try legacy.change(legacy.rows[0].key,action:"remove")
+        expect(legacy.records().isEmpty && prefs.data(forKey:"tokenpulse_imported_events_v1")==nil,"explicit removal cleans migrated backup")
         var v1=a;v1.schemaVersion=1;try legacy.importBundle(JSONEncoder().encode(v1))
         expect(legacy.records().count==4 && legacy.records()[0].turnId.isEmpty,"v1 import")
         let directory=temp.appendingPathComponent("peers")
