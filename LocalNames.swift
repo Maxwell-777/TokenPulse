@@ -200,7 +200,7 @@ enum CodexDisplayAccount {
             try input.fileHandleForWriting.write(contentsOf:data)
         }
         do {
-            try send(["id":1,"method":"initialize","params":["clientInfo":["name":"tokenpulse","title":"TokenPulse","version":"2.3.4"],"capabilities":["experimentalApi":true]]])
+            try send(["id":1,"method":"initialize","params":["clientInfo":["name":"tokenpulse","title":"TokenPulse","version":"2.3.5"],"capabilities":["experimentalApi":true]]])
             var pending = Data(), bytes = 0
             while bytes < 262144 {
                 let chunk = output.fileHandleForReading.availableData

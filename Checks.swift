@@ -42,7 +42,7 @@ import SQLite3
         let projectRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let fixturesDir = projectRoot.appendingPathComponent("fixtures")
 
-        print("=== TokenPulse 2.3.4 Offline Regression & Benchmark Suite ===")
+        print("=== TokenPulse 2.3.5 Offline Regression & Benchmark Suite ===")
 
         try testLegacyPricingAndBoundaries()
         try testFixture01Thresholds(fixturesDir)

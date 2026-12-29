@@ -492,7 +492,7 @@ struct DiagnosticsReport: Codable, Equatable {
         let freshness: Double? = snap.updated == .distantPast ? nil : max(0, now - snap.updated.timeIntervalSince1970)
         let pricingStale = market.pricingError || (market.catalog.checked > 0 && now - market.catalog.checked > 7200)
         let fxStale = market.fxError || (market.quote.checked > 0 && now - market.quote.checked > 3600)
-        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.3.4"
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.3.5"
         return DiagnosticsReport(
             appVersion: ver,
             generatedAt: now,

@@ -9,6 +9,45 @@
   data.turns=[{sid:'main',tid:'turn',state:'done',start:base-1,end:base+299,last:base+299,tools:30,ttft:0.5},
               {sid:'child',tid:'childTurn',state:'done',start:base+1,end:base+30,last:base+30,tools:1}];
   indexData();period=3;sessionFilter=projectFilter=sourceFilter=model=keyword=projKey=focusSlice=turnFilter='';kind=page=0;
+  {
+    const start=+new Date(2026,0,10)/1000,end=start+2*86400;
+    const first={...e,t:start,d:4,tt:1,o:120,a:60,streamSeconds:2,burst:false};
+    const second={...first,t:start+3599,d:8,tt:2,o:120,a:0,streamSeconds:6};
+    const sparse={...first,t:start+7200,tt:null,streamSeconds:null};
+    const sample=[first,second,sparse,{...first,t:end-1},{...first,t:end},{...first,t:start-1},
+                  {...first,r:'retry'},{...first,d:.1},{...first,d:null}];
+    const hours=throughputBuckets(sample,start,end,true),days=throughputBuckets(sample,start,end,false);
+    check(hours.last===47&&hours.points.map(x=>x.i).join(',')==='0,2,47','local hours and half-open bounds');
+    check(days.points.length===2&&days.counts.join(',')==='3,4,3','daily sample coverage');
+    const [output,average,visible]=hours.points[0].values;
+    check(Math.abs(output-240/9)<1e-9&&average===20&&visible===22.5,'weighted speed and reasoning exclusion');
+    check(hours.points[1].values.join(',')===',30,','missing TTFT and stream stay empty');
+    const outlier=throughputBuckets([{...first,tt:4},{...first,tt:-2,burst:true},
+      {...first,tt:3.9,o:700,d:31,streamSeconds:1}],start,end,true);
+    check(outlier.counts.join(',')==='1,3,1','invalid latency and burst exclusion');
+    throughputUnit=0;
+    const gaps=renderThroughput(sample,start,end);
+    check(!gaps.includes('NaN')&&!gaps.includes('Infinity')&&!gaps.includes('d="M82.00 0L'),'finite path');
+    const tmp=document.createElement('div');tmp.innerHTML=gaps;
+    check([...tmp.querySelectorAll('.tpsPlot g[stroke] path:first-child')].every(path=>!/[LC]/.test(path.getAttribute('d'))),'no connection across missing hours');
+    check(renderThroughput([],start,end).includes('暂无有效计时'),'empty throughput');
+    check(renderThroughput([{...first,o:0,a:0}],start,start+1).includes('tok/s'),'finite zero speed');
+    const saved={rows,tabIndex,period,model};
+    rows=[{...first,t:now-60,m:'demoA'},{...second,t:now-61,m:'demoB'}];
+    indexData();model='demoA';tabIndex=2;period=3;throughputUnit=null;render();
+    check(tpsChart.points.length===1&&tpsChart.points[0].values[0]===40,'model filter');
+    document.querySelector('[data-key="throughput"][data-i="0"]').click();
+    check(tpsChart.hourly&&document.querySelector('.tpsPlot'),'switch to hours');
+    const svg=document.querySelector('.tpsPlot'),box=svg.getBoundingClientRect();
+    svg.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:box.left+box.width*tpsChart.x(tpsChart.points[0].i)/1060,clientY:box.top+40}));
+    check(!$('tip').hidden&&$('tip').textContent.includes('40.00 tok/s')&&$('tip').textContent.includes('1 条'),'throughput tooltip');
+    document.querySelector('[data-series="0"]').click();render(true);
+    check(tpsChart.hourly&&document.querySelector('.tpsKey').getAttribute('aria-pressed')==='false','series state after refresh');
+    document.querySelector('[data-series="0"]').click();
+    document.querySelector('[data-key="throughput"][data-i="1"]').click();
+    check(!tpsChart.hourly&&tpsHidden.size===0,'switch to days');
+    throughputUnit=null;({rows,tabIndex,period,model}=saved);indexData();
+  }
   const gs=rollup(rows.slice(0,31)),forest=taskForest(gs);
   check(gs.length===2&&forest.length===1&&forest[0].q.n===30,'30 steps and one child');
   check(Math.abs(forest[0].total-4*data.currencyRate)<1e-6&&forest[0].elapsed===300&&wholeSpeed(forest[0])==='10.0 t/s','parallel cost and elapsed');

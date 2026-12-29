@@ -86,7 +86,7 @@ extension Insights {
                             let test = try! String(contentsOfFile:"tests/Features.js", encoding:.utf8)
                             self.web.evaluateJavaScript(test) { ok,err in
                                 guard ok as? Bool == true else { print("Web check failed",err as Any);exit(6) }
-                                print("[PASS] 2.3.4 full-cycle quota estimates, budgets, prices, dates, elapsed time, privacy, live updates, filters and exports")
+                                print("[PASS] 2.3.5 throughput trends, full-cycle quota estimates, budgets, prices, dates, elapsed time, privacy, live updates, filters and exports")
                                 let previous=self.model.budgetConfig
                                 self.web.evaluateJavaScript("""
                                   send({action:'setBudget',daily:10000000001,monthly:160});
