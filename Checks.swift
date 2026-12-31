@@ -42,7 +42,7 @@ import SQLite3
         let projectRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let fixturesDir = projectRoot.appendingPathComponent("fixtures")
 
-        print("=== TokenPulse 2.3.5 Offline Regression & Benchmark Suite ===")
+        print("=== TokenPulse 2.3.6 Offline Regression & Benchmark Suite ===")
 
         try testLegacyPricingAndBoundaries()
         try testFixture01Thresholds(fixturesDir)
@@ -556,7 +556,7 @@ import SQLite3
         for i in 1...30 {
             let id = "id-\(i)"
             if i == 2 { try event(1.9,["request_id":id,"model":"same"],"token_usage_record") }
-            try event(Double(i),["type":"token_count","request_id":id,"info":[
+            try event(Double(i),["type":"token_count","request_id":id,"timings":i == 1 ? ["ttft_ms":250] : [:],"info":[
                 "total_token_usage":["input_tokens":i*100,"output_tokens":i*10],
                 "last_token_usage":["input_tokens":100,"output_tokens":10]]])
         }
@@ -573,6 +573,7 @@ import SQLite3
         expect(s.turns.first?.state == "running" && s.turns[1].state == "stop", "live and cancelled lifecycle")
         let finished = s.turns[2]
         expect(finished.state == "done" && finished.start == t && finished.end == t+35, "wall time from lifecycle")
+        expect(steps[0].tt == 0.25 && steps[1].tt == nil, "explicit step TTFT wins and is never copied to siblings")
         expect(finished.ttft == 0.7 && finished.tools == 1, "turn TTFT and tool counts")
         expect(s.recent.first?.turn.state == "running" && s.recent.last?.usage.total == 3300, "monitor totals")
         expect(steps[0].rm.isEmpty && steps[1].rm == "same" && steps[1].evidence == "id" && steps[2].rm.isEmpty, "request ID matching prevents response reuse")
@@ -708,6 +709,20 @@ import SQLite3
         let indexed = QuotaStore(defaults: suite, loadPersisted: false)
         indexed.ingest(batch + batch, persist: false)
         expect(indexed.state.history.count == 200, "large batch deduplication")
+        let replayStore = QuotaStore(defaults:suite,loadPersisted:false)
+        let many = (1...2150).map { sample(Double($0), 17900, 10) }
+        replayStore.ingest(many,persist:false)
+        let previousState = replayStore.state
+        replayStore.ingest(many,persist:false)
+        expect(previousState.history.count == 4000 && replayStore.state == previousState,"capped replay does not rewrite history")
+        replayStore.ingest([sample(2200,17900,11)],persist:false)
+        expect(replayStore.state.revision > previousState.revision,"new point survives capped replay")
+        expect(other.state.primaryPool?.fiveHour?.status(at:t+321) == .restricted,"positive percentage cannot override restriction")
+        var unpriced = Snapshot()
+        unpriced.day.input=100; unpriced.day.missing=100
+        unpriced.month.input=200; unpriced.month.missing=100
+        let budget = BudgetStatus.compute(snap:unpriced,config:BudgetConfig(),now:Date())
+        expect(budget.dailyUnpriced && budget.monthlyIncomplete && !budget.monthlyUnpriced,"budget coverage separates partial and missing")
         let file = sessions.appendingPathComponent("rollout-regression.jsonl")
         var buf = Data()
         let iso = ISO8601DateFormatter()

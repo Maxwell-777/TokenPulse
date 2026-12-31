@@ -395,6 +395,8 @@ struct BudgetConfig: Codable, Equatable {
 }
 
 struct BudgetStatus: Codable, Equatable {
+    var dailyIncomplete, monthlyIncomplete: Bool
+    var dailyUnpriced, monthlyUnpriced: Bool
     var dailySpentUsd: Double
     var dailyBudgetUsd: Double
     var dailyProjectedUsd: Double
@@ -407,7 +409,7 @@ struct BudgetStatus: Codable, Equatable {
     static func compute(snap: Snapshot, config: BudgetConfig, now: Date) -> BudgetStatus {
         let cal = Calendar.current
         let startDay = cal.startOfDay(for: now)
-        let elapsedDayFrac = max(1.0 / 24.0, now.timeIntervalSince(startDay) / 86400.0)
+        let elapsedDayFrac = max(1.0 / 24.0, now.timeIntervalSince(startDay) / (cal.dateInterval(of: .day, for: now)?.duration ?? 86400))
         let dailyProj = snap.day.usd / elapsedDayFrac
 
         let monthInt = cal.dateInterval(of: .month, for: now)
@@ -416,6 +418,9 @@ struct BudgetStatus: Codable, Equatable {
         let monthlyProj = snap.month.usd / elapsedMonthFrac
 
         return BudgetStatus(
+            dailyIncomplete: snap.day.missing > 0, monthlyIncomplete: snap.month.missing > 0,
+            dailyUnpriced: snap.day.missing > 0 && snap.day.missing == snap.day.total,
+            monthlyUnpriced: snap.month.missing > 0 && snap.month.missing == snap.month.total,
             dailySpentUsd: snap.day.usd,
             dailyBudgetUsd: config.dailyBudgetUsd,
             dailyProjectedUsd: dailyProj,
@@ -492,7 +497,7 @@ struct DiagnosticsReport: Codable, Equatable {
         let freshness: Double? = snap.updated == .distantPast ? nil : max(0, now - snap.updated.timeIntervalSince1970)
         let pricingStale = market.pricingError || (market.catalog.checked > 0 && now - market.catalog.checked > 7200)
         let fxStale = market.fxError || (market.quote.checked > 0 && now - market.quote.checked > 3600)
-        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.3.5"
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.3.6"
         return DiagnosticsReport(
             appVersion: ver,
             generatedAt: now,

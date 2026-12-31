@@ -17,6 +17,7 @@ enum QuotaStatus: String, Codable, Equatable {
     case low
     case critical
     case exhausted
+    case restricted
     case waitingReset
     case unknown
 }
@@ -36,9 +37,24 @@ struct QuotaWindowSnapshot: Codable, Equatable {
     // Preserve the old boundary if the first sample of a new cycle is still blocked.
     var pendingReset: Double? = nil
 
+    var accessBlocked: Bool? = nil
+
+    func needsCheck(at now: Double) -> Bool {
+        status(at: now) == .waitingReset || (pendingReset != nil && source == "Codex 额度查询")
+    }
+
+    func summary(at now: Double) -> String {
+        switch status(at: now) {
+        case .waitingReset: return "等待新快照"
+        case .restricted: return "受限"
+        case .unknown: return "待确认"
+        default: return "剩 " + formatPercent(remainingPercent)
+        }
+    }
+
     func confirmsRecovery(after previous: Self, now: Double) -> Bool {
         guard let boundary = previous.pendingReset ?? previous.resetsAt, let end = resetsAt else { return false }
-        return sampledAt > previous.sampledAt && sampledAt >= boundary && sampledAt <= now &&
+        return accessBlocked != true && sampledAt > previous.sampledAt && sampledAt >= boundary && sampledAt <= now &&
             now < end && remainingPercent > 0.0001 && !resetTimeAnomaly
     }
 
@@ -92,6 +108,8 @@ struct QuotaWindowSnapshot: Codable, Equatable {
             return .waitingReset
         }
         if remainingPercent <= 0.0001 { return .exhausted }
+        if accessBlocked == true { return .restricted }
+        if pendingReset != nil { return .unknown }
         if remainingPercent <= 5.0 { return .critical }
         if remainingPercent <= 20.0 { return .low }
         return .normal
@@ -138,9 +156,14 @@ struct QuotaCapacity {
     var reason:String?
     var totalTokens:Int?
     var totalAmount:Double?
+    var priceFallback=false, rateFallback=false
+    var fallbackNote:String {
+        guard totalAmount != nil else {return ""}
+        return [priceFallback ? "当前价格" : nil,rateFallback ? "当前汇率" : nil].compactMap{$0}.joined(separator:"、")
+    }
 
     static func estimate(_ window:QuotaWindowSnapshot, pool:String, entries:[Entry], now:Double,
-                         currency:CurrencyCode, rate:Double) -> Self {
+                         currency:CurrencyCode, rate:Double, saved:Bool=false) -> Self {
         guard let start=window.estimatedCycleStart,let end=window.resetsAt,!window.resetTimeAnomaly else {
             return Self(reason:"周期边界未知")
         }
@@ -154,6 +177,10 @@ struct QuotaCapacity {
             q.tokens+=e.i+e.o
             q.count+=1
             if let fee=e.fee {
+                if saved {
+                    if e.sfb {q.priceFallback=true}
+                    if currency != .USD && e.fxs?[currency.rawValue] == nil {q.rateFallback=true}
+                }
                 q.amount+=fee*(e.fxs?[currency.rawValue] ?? rate)
                 q.priced+=1
             }
@@ -408,6 +435,8 @@ final class QuotaStore {
     @discardableResult
     func ingest(_ samples: [QuotaEventSample], persist: Bool = true) -> [(pool: QuotaPoolSnapshot, window: QuotaWindowSnapshot, previous: QuotaWindowSnapshot?)] {
         guard !samples.isEmpty else { return [] }
+        // At capacity a replay may reinsert points discarded by the same downsampling pass.
+        let original = state.history.count + samples.reduce(0, { $0 + $1.windows.count }) > maxHistoryPoints ? state : nil
         let sorted = samples.sorted { $0.sampledAt < $1.sampledAt }
         var updates = [(QuotaPoolSnapshot, QuotaWindowSnapshot, QuotaWindowSnapshot?)]()
         var mutated = false
@@ -462,6 +491,9 @@ final class QuotaStore {
             }
 
             for var w in sample.windows {
+                if let restriction, restriction.kindKey == nil || restriction.kindKey == w.kindKey {
+                    w.accessBlocked = true
+                }
                 // Record bounded deduplicated history point
                 let pt = QuotaHistoryPoint(
                     t: w.sampledAt,
@@ -484,7 +516,8 @@ final class QuotaStore {
                     }
                     if w.sampledAt == existing.sampledAt &&
                        abs(w.usedPercent - existing.usedPercent) < 0.0001 &&
-                       w.resetsAt == existing.resetsAt {
+                       w.resetsAt == existing.resetsAt,
+                       w.accessBlocked == existing.accessBlocked {
                         continue
                     }
                     if let boundary = existing.pendingReset ?? existing.resetsAt,
@@ -520,6 +553,7 @@ final class QuotaStore {
             if state.activePoolKey.isEmpty || state.pools[state.activePoolKey] == nil {
                 state.activePoolKey = state.orderedPools.first?.poolKey ?? ""
             }
+            if let original, state == original { return [] }
             state.revision += 1
             if persist { save() }
         }
@@ -566,7 +600,7 @@ extension QuotaState {
               let w = pool.windows[kindKey],
               let resetsAt = w.resetsAt,
               now < resetsAt,
-              w.remainingPercent > 0 else { return nil }
+              w.pendingReset == nil, w.accessBlocked != true, w.remainingPercent > 0 else { return nil }
 
         guard now >= w.sampledAt, now - w.sampledAt <= (kindKey == "5h" ? 900 : 3600) else { return nil }
         let freshnessLimit: Double = kindKey == "5h" ? 3600 : 24 * 3600
@@ -968,12 +1002,16 @@ final class QuotaAlertEngine {
             let daily = "day|\(day.timeIntervalSince1970)", monthly = "month|\(month)"
             spend = [daily: snap.day.usd, monthly: snap.month.usd]
             var limits = [daily: budget.dailyBudgetUsd, monthly: budget.monthlyBudgetUsd]
+            var partial = Set<String>()
+            if snap.day.missing > 0 { partial.insert(daily) }
+            if snap.month.missing > 0 { partial.insert(monthly) }
             var labels = [daily: "今日", monthly: "本月"]
             if let projects = budget.projectLimits, !projects.isEmpty {
                 for e in snap.entries where e.t >= month && e.t <= now && e.r == "usage" {
                     guard let pk = e.pk, let limit = projects[pk] else { continue }
                     let key = monthly + "|" + pk
-                    spend[key, default: 0] += e.fee ?? 0
+                    guard let fee = e.fee else { partial.insert(key); continue }
+                    spend[key, default: 0] += fee
                     limits[key] = limit; labels[key] = "项目 " + pk + " 本月"
                 }
             }
@@ -982,7 +1020,7 @@ final class QuotaAlertEngine {
                     let value = spend[key] ?? 0
                     if value >= limit && (previousSpend[key] ?? 0) < limit {
                         emit("budget|\(key)|\(limit)", .budget, "达到 API 等价预算",
-                             (labels[key] ?? "") + String(format: " $%.2f / $%.2f（估算）",value,limit))
+                             (labels[key] ?? "") + String(format: " $%.2f / $%.2f",value,limit) + (partial.contains(key) ? "（仅已计价）" : "（估算）"))
                     }
                 }
             }

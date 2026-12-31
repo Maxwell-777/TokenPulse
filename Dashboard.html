@@ -123,7 +123,8 @@ td small{display:block;margin-top:1px}
 .tpsKey{border-radius:20px;border:1px solid var(--border);color:var(--muted);font-size:12px;display:flex;align-items:center;gap:7px;padding:5px 12px}
 .tpsKey i{width:9px;height:9px;border-radius:50%;background:var(--series)}
 .tpsKey[aria-pressed=false] i{background:transparent;border:1px solid var(--muted)}
-.tpsKey[aria-pressed=false]{text-decoration:line-through}
+.tpsKey[aria-pressed=false]:enabled{text-decoration:line-through}
+.tpsKey:disabled{cursor:default;opacity:1;color:var(--muted)}
 .tpsPlot{display:block;width:100%;cursor:crosshair;margin-bottom:6px;font-size:12px}
 .tpsGrid line{stroke:var(--border);stroke-opacity:.8}
 .tpsGrid text{fill:var(--muted)}
@@ -354,7 +355,9 @@ function indexData(added=null){
     if(seen.has(label))collisions.add(label);
     seen.add(label);
   }
-  if(!added && ((model&&!facets.m.has(model))||(sourceFilter&&!facets.src.has(sourceFilter))||(projKey&&!projectLabels.has(projKey)))){
+  const removed=added?[]:fields.filter(k=>dims[k]&&!facets[k].has(dims[k]));
+  if(!added && (removed.length||(model&&!facets.m.has(model))||(sourceFilter&&!facets.src.has(sourceFilter))||(projKey&&!projectLabels.has(projKey)))){
+    for(const k of removed)dims[k]='';
     if(!facets.m.has(model))model='';
     if(!facets.src.has(sourceFilter))sourceFilter='';
     if(projKey&&!projectLabels.has(projKey))projKey=projectFilter='';
@@ -468,8 +471,17 @@ function inScope(r,start,end){
   if(focusSlice){const [lo,hi]=focusSlice.split(',').map(Number);if(r.t<lo||r.t>=hi)return false}
   return true;
 }
+function localDay(t,offset){
+  const d=dateOf(t);
+  return +new Date(d.getFullYear(),d.getMonth(),d.getDate()+offset)/1000;
+}
+function dayDistance(start,end){
+  const stamp=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());
+  return (stamp(dateOf(end))-stamp(dateOf(start)))/86400000;
+}
 function priorRows(start,end){
-  let lo=start-(end-start),hi=start;
+  if(drill)return [];
+  let lo=loadingCycle()?start-(end-start):localDay(start,-dayDistance(start,end)),hi=start;
   if(loadingCycle()){
     if(period%2)return [];
     const prev=quotaPeriodRange(period+1);if(!prev)return [];
@@ -667,7 +679,8 @@ function workEstimate(points,usage,w){
 function planner(pool,w,usage){
   if(!w?.resetsAt||!w.windowMinutes)return '';
   const pts=cycleHistory(pool,w),age=Math.max(0,data.now-w.sampledAt),expired=data.now>=w.resetsAt;
-  const stale=expired||age>(w.kindKey==='5h'?900:3600);
+  const unconfirmed=w.accessBlocked||w.pendingReset!=null;
+  const stale=expired||unconfirmed||age>(w.kindKey==='5h'?900:3600);
   function burn(minutes){
     if(stale)return '—';
     const from=data.now-minutes*60;
@@ -676,9 +689,9 @@ function planner(pool,w,usage){
     return (w.usedPercent-before.usedPercent).toFixed(1)+' 个百分点';
   }
   const eta=!stale&&data.etaByKey?.[pool.poolKey+'|'+w.kindKey];
-  const risk=expired?'等待重置确认':stale?'采样已过期':w.remainingPercent===0?'已触顶':eta?'预计早于重置 '+fmtDur(w.resetsAt-eta):'暂无可靠预测';
+  const risk=expired?'等待重置确认':unconfirmed?quotaStatusMeta(w,data.now).label:stale?'采样已过期':w.remainingPercent===0?'已触顶':eta?'预计早于重置 '+fmtDur(w.resetsAt-eta):'暂无可靠预测';
   const daily=w.kindKey==='7d'&&!stale?'<span class="tag">按剩余时间均分 · 未来 24h 参考 '+pctRaw(w.remainingPercent/Math.max(1,(w.resetsAt-data.now)/86400))+'</span>':'';
-  const estimate=workEnabled?workEstimate(pts,usage,w):null;
+  const estimate=workEnabled&&!stale?workEstimate(pts,usage,w):null;
   const text=estimate?'按 '+esc(estimate.model)+' · '+esc(estimate.tier)+' 估算，剩余约 <b>'+estimate.tokens+' Token</b>'+(estimate.tasks?' · 约 '+estimate.tasks+' 个完成轮次':'')+' · '+estimate.n+' 个样本区间 · 逐段回测中位相对误差 '+pct(estimate.error)+' · 可信度'+estimate.confidence:'数据不足或波动过大。需要同池、同档位、单会话的多段有效扣额。';
   return '<div class="box col"><div class="row wrap"><h2>消耗节奏 · '+esc(w.label)+'</h2><small>距上次采样 <span data-age="'+w.sampledAt+'">'+(age<1?'刚刚':fmtDur(age))+'</span></small></div><div class="wrap"><span class="tag">近 15 分钟 '+burn(15)+'</span><span class="tag">近 60 分钟 '+burn(60)+'</span><span class="tag '+(eta||stale?'warn':'')+'">'+risk+'</span>'+daily+'</div><div class="wrap"><button class="border" data-cmd="work">'+(workEnabled?'收起':'估算')+'剩余工作量</button><small>实验性 · 根据本机活动估算，无法得知官方扣额公式</small></div>'+(workEnabled?'<div class="info">'+text+'</div>':'')+'</div>';
 }
@@ -702,17 +715,21 @@ function traceCard(pool,w){
     list.map(x=>'<tr><td class="left">'+esc((displayThread(x.r)||labelProject(x.r))+' · '+x.r.sid+' / '+(x.r.tid||'未知'))+(x.r.psid?' ↳ 子任务':'')+'</td><td>'+esc(x.r.m+' / '+x.r.s)+'</td><td>'+fmt(x.t)+'</td><td>'+pct(x.c/x.i)+'</td><td>'+(priced(x,null))+'</td></tr>').join('')+'</tbody></table></div><div class="info"><button class="border" data-cmd="traceRows">查看全部 '+num(scoped.length)+' 条明细 ↗</button> · 记录覆盖 '+pct(q.n/(q.n+unknown))+' · 未归属 '+num(unknown)+' 条 · 遵循所选本机模型，区间左开右闭。仅展示同期活动，无法分摊官方扣额或识别其他设备上的消耗。</div>';
 }
 function budgetProjects(selected){
-  const limits=data.budgetConfig?.projectLimits||{},spend=new Map(),options=new Map();
+  const limits=data.budgetConfig?.projectLimits||{},spend=new Map(),options=new Map(),missing=new Set();
   const d=dateOf(data.now),start=new Date(d.getFullYear(),d.getMonth(),1).getTime()/1000;
   for(const r of rows)if(r.pk){
     options.set(r.pk,labelProject(r));
-    if(r.r==='usage'&&r.t>=start&&r.t<=data.now)spend.set(r.pk,(spend.get(r.pk)||0)+(r.fee||0));
+    if(r.r==='usage'&&r.t>=start&&r.t<=data.now){
+      if(r.fee==null)missing.add(r.pk);
+      else spend.set(r.pk,(spend.get(r.pk)||0)+r.fee);
+    }
   }
+  const total=k=>missing.has(k)?(spend.has(k)?usdMoney(spend.get(k))+'（仅已计价）':'未计价'):usdMoney(spend.get(k)||0);
   for(const pk of Object.keys(limits))if(!options.has(pk))options.set(pk,pk);
   const first=options.has(selected)?selected:options.keys().next().value;
   return '<div class="box col"><div class="row wrap"><h2>项目月预算 · USD</h2><small>按本机自然月和已定价记录统计 · 0 表示移除</small></div>'+
     (options.size?'<div class="wrap"><select id="projectLimit">'+[...options].map(([pk,name])=>opt(pk,name,first)).join('')+'</select><input id="limitUsd" type="number" required min="0" max="1000000000" step="any" value="'+(limits[first]||0)+'"><button class="primary" data-cmd="limit">保存项目预算</button></div>':'<small>暂无可识别项目</small>')+
-    '<div class="wrap">'+Object.entries(limits).map(([key,limit])=>'<span class="tag '+((spend.get(key)||0)>=limit?'err':'')+'">'+esc(options.get(key))+' · '+usdMoney(spend.get(key)||0)+' / '+usdMoney(limit)+'</span>').join('')+'</div></div>';
+    '<div class="wrap">'+Object.entries(limits).map(([key,limit])=>'<span class="tag '+((spend.get(key)||0)>=limit?'err':'')+'">'+esc(options.get(key))+' · '+total(key)+' / '+usdMoney(limit)+'</span>').join('')+'</div></div>';
 }
 let missingPrices=[];
 function pricingChanges(){
@@ -760,7 +777,7 @@ let lastCustomSpan=null;
 function getSpan(){
   if(drill)return [drill.lo,drill.hi+0.001];
   if(loadingCycle())return quotaPeriodRange()||[0,1];
-  const d=new Date(), t=midDay(d), end=t+86400;
+  const d=dateOf(data.now), t=midDay(d), end=localDay(t,1);
   if(period===5){
     const s=customStart?new Date(customStart+'T00:00:00'):new Date(d.getFullYear(),d.getMonth(),d.getDate()-6);
     const e=customEnd?new Date(customEnd+'T00:00:00'):new Date(t*1000);
@@ -768,12 +785,12 @@ function getSpan(){
     if(s<e)lastCustomSpan=[s.getTime()/1000,e.getTime()/1000];
     return lastCustomSpan||[t,end];
   }
-  const starts=[t, t-6*86400, new Date(d.getFullYear(),d.getMonth(),1).getTime()/1000, t-29*86400, Math.min(t,midDay(dateOf(rows.at(-1)?.t||t)))];
-  return [starts[period]||t-29*86400, end];
+  const starts=[t, localDay(t,-6), new Date(d.getFullYear(),d.getMonth(),1).getTime()/1000, localDay(t,-29), Math.min(t,midDay(dateOf(rows.at(-1)?.t||t)))];
+  return [starts[period]??localDay(t,-29), end];
 }
 function buckets(a,start,end,n){
   const groups=Array.from({length:n},()=>[]);
-  const spanLen=Math.max(1,end-start);
+  const spanLen=end-start;
   for(const r of a){
     const i=Math.floor((r.t-start)*n/spanLen);
     if(groups[i])groups[i].push(r);
@@ -842,13 +859,14 @@ function renderOverview(a,start,end){
   let budgetHtml='';
   if((b.dailyBudgetUsd>0||b.monthlyBudgetUsd>0)||cacheSave>0){
     budgetHtml='<div class="box"><div class="row wrap"><div><h3>API 等价预算与缓存节省估算</h3><small>全机预算按美元计算 · 缓存价差使用所选范围</small></div><div class="actions wrap">';
-    if(b.dailyBudgetUsd>0){
-      const p=Math.min(100,b.dailySpentUsd/b.dailyBudgetUsd*100);
-      budgetHtml+='<span class="tag '+(p>=90?'err':p>=75?'warn':'ok')+'">今日 '+usdMoney(b.dailySpentUsd)+' / '+usdMoney(b.dailyBudgetUsd)+'（预计全天 '+usdMoney(b.dailyProjectedUsd)+'）</span>';
-    }
-    if(b.monthlyBudgetUsd>0){
-      const p=Math.min(100,b.monthlySpentUsd/b.monthlyBudgetUsd*100);
-      budgetHtml+='<span class="tag '+(p>=90?'err':p>=75?'warn':'ok')+'">本月 '+usdMoney(b.monthlySpentUsd)+' / '+usdMoney(b.monthlyBudgetUsd)+'（预计全月 '+usdMoney(b.monthlyProjectedUsd)+'）</span>';
+    for(const [key,label,span] of [['daily','今日','全天'],['monthly','本月','全月']]){
+      const limit=b[key+'BudgetUsd'],spent=b[key+'SpentUsd'];
+      if(!(limit>0))continue;
+      const partial=b[key+'Incomplete'],unknown=b[key+'Unpriced'],p=spent/limit*100;
+      const style=p>=90?'err':partial||p>=75?'warn':'ok';
+      const amount=unknown?'未计价':usdMoney(spent);
+      const note=unknown?'':partial?'（仅已计价）':'（预计'+span+' '+usdMoney(b[key+'ProjectedUsd'])+'）';
+      budgetHtml+='<span class="tag '+style+'">'+label+' '+amount+' / '+usdMoney(limit)+note+'</span>';
     }
     if(cacheSave>0){
       budgetHtml+='<span class="tag">区间内缓存推算价差 '+money(cacheSave)+'（非实际扣款节省）</span>';
@@ -857,14 +875,21 @@ function renderOverview(a,start,end){
   }
 
   let hourlyHtml='';
-  if(prevLen<=86400*1.5&&!loadingCycle()){
-    const hrs=buckets(a,start,end,24);
-    const maxT=Math.max(...hrs.map(x=>x.t),1);
-    hourlyHtml='<div class="box"><div class="row"><h2>单日小时分布</h2><small>按本机时区 00:00 – 23:59</small></div><div class="hbars">'+hrs.map((x,i)=>{
+  if(!drill&&!loadingCycle()&&end===localDay(start,1)){
+    // Group and drill into exactly the same elapsed hours, including DST changes.
+    const hours=Math.ceil(prevLen/3600);
+    const hrs=Array.from({length:hours},()=>[]);
+    for(const r of a)hrs[Math.floor((r.t-start)/3600)]?.push(r);
+    const hourly=hrs.map(summary);
+    const clock=t=>timeStr(t).slice(11,16);
+    const tick=i=>clock(start+i*3600);
+    const maxT=Math.max(...hourly.map(x=>x.t),1);
+    hourlyHtml='<div class="box"><div class="row"><h2>单日小时分布</h2><small>按本机时区 00:00 – 23:59</small></div><div class="hbars">'+hourly.map((x,i)=>{
       const h=Math.max(3,Math.round(74*x.t/maxT));
-      const t0=start+i*3600, t1=t0+3600;
-      return '<div class="hbar" style="height:'+h+'px" data-slice="'+t0+','+t1+'" data-tip="'+esc(pad(i)+':00–'+pad(i+1)+':00\n'+num(x.t)+' tokens · '+num(x.n)+' 条用量记录 · '+(priced(x,4)))+'"></div>';
-    }).join('')+'</div><div class="axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:59</span></div></div>';
+      const t0=start+i*3600, t1=Math.min(end,t0+3600);
+      const zone=hours===24?'':' '+dateOf(t0).toTimeString().split(' ')[1];
+      return '<div class="hbar" style="height:'+h+'px" data-slice="'+t0+','+t1+'" data-tip="'+esc(clock(t0)+'–'+(t1===end?'24:00':clock(t1))+zone+'\n'+num(x.t)+' tokens · '+num(x.n)+' 条用量记录 · '+(priced(x,4)))+'"></div>';
+    }).join('')+'</div><div class="axis">'+[0,1,2,3].map(k=>'<span>'+tick(Math.round(k*hours/4))+'</span>').join('')+'<span>23:59</span></div></div>';
   }
 
   const daysCount=Math.max(1,Math.round(prevLen/86400));
@@ -875,7 +900,7 @@ function renderOverview(a,start,end){
   const cells=bins.map((x,i)=>{
     const t0=start+prevLen*i/bins.length, t1=start+prevLen*(i+1)/bins.length;
     const c=x[hk]===0?0:1+Math.floor(Math.pow(x[hk]/hMax,.4)*4);
-    const tip=shortTime(t0)+' – '+shortTime(t1)+'\n'+num(x.t)+' tokens · '+num(x.n)+' 条用量记录 · '+(priced(x,4));
+    const tip=(drill?timeStr(t0):shortTime(t0))+' – '+(drill?timeStr(t1):shortTime(t1))+'\n'+num(x.t)+' tokens · '+num(x.n)+' 条用量记录 · '+(priced(x,4));
     return '<div class="cell" style="background:'+hColors[c]+'" data-slice="'+t0+','+t1+'" data-tip="'+esc(tip)+'"></div>';
   }).join('');
   const heatHtml='<div class="box"><div class="row"><div class="titleline"><h2>用量热力图</h2><small>点击格子筛选该时段明细</small></div>'+tabs('heat',['Token','用量记录','费用'],heat)+'</div><div class="grid" style="grid-template-rows:repeat(6,1fr);grid-auto-flow:column;grid-template-columns:repeat('+colsN+',1fr)">'+cells+'</div><div class="axis">'+Array.from({length:5},(_,i)=>{const t0=start+(prevLen-1)*i/4;return '<span>'+(daysCount===1?timeStr(t0).slice(11,16):tinyDay(t0))+'</span>'}).join('')+'</div></div>';
@@ -956,6 +981,8 @@ function renderOverview(a,start,end){
 function quotaStatusMeta(w, now){
   if(w.resetsAt!=null && now>=w.resetsAt)return {code:'waiting',label:'等待新快照',cls:'',color:'var(--blue)',ico:ICO.wait};
   if(w.remainingPercent<=0.0001)return {code:'exhausted',label:'已触顶',cls:'err',color:'var(--red)',ico:ICO.err};
+  if(w.accessBlocked)return {code:'restricted',label:'受限',cls:'err',color:'var(--red)',ico:ICO.err};
+  if(w.pendingReset!=null)return {code:'pending',label:'待确认',cls:'warn',color:'var(--amber)',ico:ICO.wait};
   if(w.remainingPercent<=5)return {code:'critical',label:'即将触顶',cls:'err',color:'var(--red)',ico:ICO.err};
   if(w.remainingPercent<=20)return {code:'low',label:'接近限额',cls:'warn',color:'var(--amber)',ico:ICO.warn};
   return {code:'normal',label:'正常',cls:'ok',color:'var(--green)',ico:ICO.ok};
@@ -971,13 +998,18 @@ function fullQuotaEstimate(w,now,poolRows){
   if(!Number.isFinite(sample)||sample<start||sample>now||sample>=end)return {reason:'等待本轮采样'};
   if(!Number.isFinite(used)||used<0||used>100)return {reason:'已用比例异常'};
   if(used<1)return {reason:'已用不足 1%'};
-  const q=summary(poolRows.filter(r=>r.t>=start&&r.t<=sample));
+  const matched=poolRows.filter(r=>r.t>=start&&r.t<=sample),q=summary(matched);
+  const fallback=[];
+  if(data.pricingMode==='saved'&&q.k===q.n){
+    if(matched.some(r=>r.sfb))fallback.push('当前价格');
+    if(data.currency!=='USD'&&matched.some(r=>r.fxs?.[data.currency]==null))fallback.push('当前汇率');
+  }
   if(!q.t)return {reason:'暂无本机用量'};
-  return {q,tokens:Math.round(q.t*100/used),amount:q.k===q.n?q.f*100/used:null};
+  return {q,fallback:fallback.join("、"),tokens:Math.round(q.t*100/used),amount:q.k===q.n?q.f*100/used:null};
 }
 function fullQuotaLine(w,now,poolRows){
   if(w.kindKey!=='5h'&&w.kindKey!=='7d')return '';
-  const {q,tokens,amount,reason}=fullQuotaEstimate(w,now,poolRows);
+  const {q,tokens,amount,reason,fallback}=fullQuotaEstimate(w,now,poolRows);
   const label='<small>满额估算（100%）</small>';
   if(reason)return '<div class="qEstimate">'+label+'<small>'+reason+'</small></div>';
   const used=pctRaw(w.usedPercent), moneyText=amount==null?'金额待补价':money(amount);
@@ -985,17 +1017,18 @@ function fullQuotaLine(w,now,poolRows){
     w.label+' · 按本周期消耗推算 100% 额度',
     num(q.t)+' Token ÷ '+used+' ≈ '+num(tokens)+' Token',
     amount==null?'已定价 '+num(q.k)+' / '+num(q.n)+' 条，暂不推算金额':
-      'API 等价费用 '+cost(q.f)+' ÷ '+used+' ≈ '+moneyText,
+      'API 等价费用 '+cost(q.f)+' ÷ '+used+" ≈ "+moneyText+(fallback?'\n部分记录回退至'+fallback:''),
     '截至 '+shortTime(w.sampledAt)+'，仅含本机同一额度池的全部模型。',
     '其他设备用量、模型与缓存比例变化会影响估算。仅供参考，不代表官方额度或实际扣款。'
   ].join('\n');
   const icon=i=>svgIco('<path d="'+icons[i]+'"/>',15,'muted');
   return '<div class="qEstimate" data-tip="'+esc(tip)+'" role="group" aria-label="'+esc(tip)+'">'+label+
-    '<span>'+icon(1)+fmt(tokens)+' Token</span><span'+(amount==null?' class="muted"':'')+'>'+icon(2)+esc(moneyText)+'</span></div>';
+    '<span>'+icon(1)+fmt(tokens)+' Token</span><span'+(amount==null?' class="muted"':'')+'>'+icon(2)+esc(moneyText)+(fallback?' · 回退':'')+'</span></div>';
 }
 function renderQuotaCard(pool, w, now, poolRows){
   const st=quotaStatusMeta(w,now);
-  const eta=data.etaByKey?.[pool.poolKey+'|'+w.kindKey];
+  const fresh=now-w.sampledAt<=(w.kindKey==='5h'?900:3600);
+  const eta=fresh&&['normal','low','critical'].includes(st.code)&&data.etaByKey?.[pool.poolKey+'|'+w.kindKey];
   const pctForRing=st.code==='waiting'?0:w.remainingPercent;
   const ringHtml=svgGauge(pctForRing, st.color, st.code==='waiting'?'待确认':pctRaw(w.remainingPercent), '剩余');
 
@@ -1020,13 +1053,13 @@ function renderQuotaCard(pool, w, now, poolRows){
     const elapsedPct=Math.max(0,Math.min(100,(now-start)/dur*100));
     footHtml='<div class="qFoot"><div class="row" style="margin-bottom:6px"><small>本轮已用进度（已用 '+pctRaw(w.usedPercent)+' · 周期已过 '+elapsedPct.toFixed(0)+'%）</small><small>'+(eta?'<span class="gold">估算耗尽 '+shortTime(eta)+'</span>':'估算起点 '+shortTime(start))+'</small></div><div class="barbg"><div class="barfill" style="width:'+Math.min(100,w.usedPercent)+'%;background:'+st.color+'"></div><div class="refline" style="left:'+elapsedPct.toFixed(1)+'%" data-tip="本轮已过去时间比例"></div></div></div>';
   } else if(st.code==='waiting'){
-    footHtml='<div class="qFoot"><div class="row"><small class="blue">快照已超过预计重置时间，待下次请求或新日志到达后更新，不承诺已解限。</small></div></div>';
+    footHtml='<div class="qFoot"><div class="row"><small class="blue">已过预计重置时间，等待额度查询或新日志确认。</small></div></div>';
   }
 
   return '<div class="box qcard"><div><div class="row"><div class="wrap" style="gap:6px">'+st.ico+'<h3>'+esc(w.label)+'</h3></div><span class="tag '+st.cls+'">'+esc(st.label)+'</span></div>'+
     '<div class="ringWrap" style="margin-top:12px">'+ringHtml+
     '<div class="kvGrid">'+
-      '<span class="k">剩余 / 已用</span><span class="v"><b>'+pctRaw(w.remainingPercent)+'</b> <span class="muted">· 已用 '+pctRaw(w.usedPercent)+'</span></span>'+
+      '<span class="k">剩余 / 已用</span><span class="v">'+(st.code==='waiting'?'待确认':'<b>'+pctRaw(w.remainingPercent)+'</b> <span class="muted">· 已用 '+pctRaw(w.usedPercent)+'</span>')+'</span>'+
       '<span class="k">重置与倒计时</span><span class="v">'+resetVal+'</span>'+
       '<span class="k">采样时间</span><span class="v muted">'+timeStr(w.sampledAt)+'</span>'+
       '<span class="k">数据来源</span><span class="v muted">'+esc(w.source)+(eta&&w.kindKey==='7d'?' · <span class="gold">估算耗尽 '+shortTime(eta)+'</span>':'')+'</span>'+
@@ -1169,17 +1202,17 @@ function renderDualCurve(a,start,end){
   const usage=a.filter(r=>r.r==='usage');
   if(!usage.length)return '<div class="empty">该时段暂无速度与缓存采样</div>';
   const n=Math.min(40,Math.max(14,Math.round((end-start)/3600)||24));
-  const bks=Array.from({length:n},()=>({spd:[],i:0,c:0}));
-  const spanLen=Math.max(1,end-start);
+  const bks=Array.from({length:n},()=>({tokens:0,seconds:0,i:0,c:0}));
+  const spanLen=end-start;
   for(const r of usage){
     const idx=Math.floor((r.t-start)*n/spanLen);
     if(!bks[idx])continue;
-    if(r.d>=0.25)bks[idx].spd.push(r.o/r.d);
+    if(validStep(r)){bks[idx].tokens+=r.o;bks[idx].seconds+=r.d}
     bks[idx].i+=r.i;bks[idx].c+=r.c;
   }
   const pts=bks.map((b,i)=>({
     t:start+spanLen*(i+0.5)/n,
-    speed:b.spd.length?b.spd.reduce((x,y)=>x+y,0)/b.spd.length:null,
+    speed:b.seconds?b.tokens/b.seconds:null,
     hit:b.i>0?b.c/b.i*100:null
   }));
   const maxS=Math.max(...pts.map(p=>p.speed||0),20);
@@ -1215,8 +1248,9 @@ function renderDualCurve(a,start,end){
     '<text x="'+(W-padR)+'" y="'+(H-6)+'" fill="var(--muted)" font-size="11" text-anchor="end">'+shortTime(end)+'</text></svg>';
 }
 
-const reliableStream=r=>r.streamSeconds>=.5&&r.o-r.a>=20&&r.d>=r.streamSeconds&&!(r.o-r.a>=500&&r.streamSeconds<1.5&&r.streamSeconds<r.d*.06);
+const reliableStream=r=>!r.burst&&Number.isFinite(r.streamSeconds)&&r.streamSeconds>=.5&&r.o-r.a>=20&&r.d>=r.streamSeconds&&!(r.o-r.a>=500&&r.streamSeconds<1.5&&r.streamSeconds<r.d*.06);
 // Use calendar days in the local time zone. Elapsed hours distinguish repeated hours at DST fall-back.
+const validStep=r=>Number.isFinite(r.o)&&r.o>=0&&Number.isFinite(r.d)&&r.d>=.25;
 let throughputUnit=null;
 const tpsSeries=[
   ['输出 TPS（估算）','var(--blue)','含推理的输出 Token ÷ 扣除首字等待后的步骤耗时，仅统计有首字计时的步骤'],
@@ -1233,9 +1267,11 @@ function throughputBuckets(items,start,end,hourly){
   const stamp=i=>hourly?epoch+i*3600:new Date(origin.getFullYear(),origin.getMonth(),origin.getDate()+i).getTime()/1000;
   // Keep only occupied slots, even for long custom date ranges.
   const bins=new Map(),counts=[0,0,0];
+  let total=0;
   for(const r of items){
-    if(r.r!=='usage'||!Number.isFinite(r.t)||r.t<start||r.t>=end||
-       !Number.isFinite(r.o)||r.o<0||!Number.isFinite(r.d)||r.d<.25)continue;
+    if(r.r!=='usage'||!Number.isFinite(r.t)||r.t<start||r.t>=end)continue;
+    total++;
+    if(!validStep(r))continue;
     const i=slot(r.t);
     let bin=bins.get(i);
     if(!bin){bin=tpsSeries.map(()=>({tokens:0,seconds:0,n:0}));bins.set(i,bin)}
@@ -1244,20 +1280,24 @@ function throughputBuckets(items,start,end,hourly){
     };
     if(Number.isFinite(r.tt)&&r.tt>=0&&r.d-r.tt>=.25)add(0,r.o,r.d-r.tt);
     add(1,r.o,r.d);
-    if(!r.burst&&reliableStream(r))add(2,r.o-r.a,r.streamSeconds);
+    if(reliableStream(r))add(2,r.o-r.a,r.streamSeconds);
   }
   const points=[...bins].sort(([a],[b])=>a-b).map(([i,bin])=>({
     i,values:bin.map(b=>b.n?b.tokens/b.seconds:null),samples:bin.map(b=>b.n)
   }));
-  return {points,counts,stamp,last:Math.max(0,slot(end-.001))};
+  return {points,counts,total,stamp,last:Math.max(0,slot(end-.001))};
 }
-let tpsChart=null;
+let tpsChart=null,tpsView=null;
 function renderThroughput(items,start,end){
   const unit=throughputUnit??(end-start<=90000?0:1),hourly=unit===0;
-  const {points,counts,stamp,last}=throughputBuckets(items,start,end,hourly);
+  if(tpsView?.items!==items||tpsView.start!==start||tpsView.end!==end)tpsView={items,start,end,cache:new Map()};
+  const {cache}=tpsView;
+  if(!cache.has(unit))cache.set(unit,throughputBuckets(items,start,end,hourly));
+  const {points,counts,total,stamp,last}=cache.get(unit);
+  if(points.length&&!counts.some((n,k)=>n&&!tpsHidden.has(k)))tpsHidden.delete(counts.findIndex(Boolean));
   const heading=`<div class="row"><h2>吞吐趋势</h2>${tabs('throughput',['按小时','按天'],unit)}</div>`;
   const legend=tpsSeries.map(([name,color,help],k)=>
-    `<button class="tpsKey" data-series="${k}" aria-pressed="${!tpsHidden.has(k)}" data-tip="${help}\n有效样本 ${num(counts[k])} 条" style="--series:${color}"><i></i>${name}${counts[k]?'':' · 暂无'}</button>`).join('');
+    `<button class="tpsKey" data-series="${k}" ${counts[k]?'':'disabled'} aria-pressed="${!!counts[k]&&!tpsHidden.has(k)}" data-tip="${help}\n有效样本 ${num(counts[k])} 条" style="--series:${color}"><i></i>${name} · ${counts[k]?num(counts[k]):'暂无'} / ${num(total)}</button>`).join('');
   const card=content=>`<section class="box throughput">${heading}<div class="wrap tpsKeys">${legend}</div>${content}</section>`;
   let max=0,visible=false;
   for(const p of points)p.values.forEach((v,k)=>{
@@ -1312,18 +1352,20 @@ function renderThroughput(items,start,end){
   });
   tpsChart={points,stamp,hourly,last,left,right,x,y};
   const svg=`<svg class="tpsPlot" viewBox="0 0 ${width} 267" role="img" aria-label="${hourly?'按小时':'按天'}吞吐趋势，单位为每秒 Token"><g class="tpsGrid">${grid}</g>${lines}<g class="tpsProbe"></g></svg>`;
-  return card(svg+'<small>按记录结束时间归组，按耗时加权。空白表示缺少有效样本。悬停查看速率与样本数。</small>');
+  return card(svg+'<small>图例为有效样本 / 用量记录。按记录结束时间归组，按耗时加权。缺少计时的时段留空。悬停查看速率与样本数。</small>');
 }
 function probeThroughput(e,svg){
   if(!tpsChart)return;
   const {points,stamp,hourly,last,left,right,x,y}=tpsChart;
   const rect=svg.getBoundingClientRect();
-  const slot=((e.clientX-rect.left)*1060/rect.width-left)*last/(right-left);
+  const px=(e.clientX-rect.left)*1060/rect.width;
+  const slot=(px-left)*last/(right-left);
   let lo=0,hi=points.length;
   while(lo<hi){const mid=(lo+hi)>>1;if(points[mid].i<slot)lo=mid+1;else hi=mid}
   const p=lo===points.length||(lo>0&&slot-points[lo-1].i<points[lo].i-slot)?points[lo-1]:points[lo];
   const probe=svg.querySelector('.tpsProbe'),tip=$('tip');
-  if(Math.abs(slot-p.i)>Math.max(.5,last*6/rect.width)){probe.replaceChildren();tip.hidden=true;return}
+  if(!Number.isFinite(px)||px<left-1||px>right+1||Math.abs(slot-p.i)>.5||
+     (!last&&Math.abs(px-x(0))>10)||!p.values.some((v,k)=>v!=null&&!tpsHidden.has(k))){probe.replaceChildren();tip.hidden=true;return}
   const t=stamp(p.i),cx=x(p.i);
   const text=[hourly?timeStr(t).slice(0,16)+' – '+shortTime(t+3600).slice(6):dayStr(t)];
   let marks=`<line x1="${cx}" x2="${cx}" y1="14" y2="231" stroke="var(--muted)" stroke-dasharray="3 3"/>`;
@@ -1341,11 +1383,11 @@ function renderDiagnostics(a,start,end){
   const turns=rollup(a);
   const ttfts=turns.map(x=>x.tt).filter(x=>x!=null&&x>=0);
   const durs=turns.map(x=>x.elapsed).filter(x=>x>0);
-  const spds=u.filter(x=>x.d>=0.25).map(x=>x.o/x.d);
+  const spds=u.filter(validStep).map(x=>x.o/x.d);
   const latCards='<div class="cards4">'+
     '<div class="box"><small>整轮首字延迟 (TTFT)</small><div class="quote" style="margin-top:4px">'+(ttfts.length?pctl(ttfts,.5).toFixed(2)+'s':'—')+'</div><div class="info">P50 / P95：'+(ttfts.length?pctl(ttfts,.5).toFixed(2)+'s / '+pctl(ttfts,.95).toFixed(2)+'s':'—')+'<br>有效样本 '+num(ttfts.length)+' / '+num(turns.length)+' 轮</div></div>'+
     '<div class="box"><small>整轮耗时（含工具与等待）</small><div class="quote" style="margin-top:4px">'+(durs.length?pctl(durs,.5).toFixed(1)+'s':'—')+'</div><div class="info">P50 / P95：'+(durs.length?pctl(durs,.5).toFixed(1)+'s / '+pctl(durs,.95).toFixed(1)+'s':'—')+'<br>有效样本 '+num(durs.length)+' 条</div></div>'+
-    '<div class="box"><small>步骤均速 · 含等待</small><div class="quote" style="margin-top:4px">'+(spds.length?pctl(spds,.5).toFixed(1)+' t/s':'—')+'</div><div class="info">P50 / P95：'+(spds.length?pctl(spds,.5).toFixed(1)+' / '+pctl(spds,.95).toFixed(1)+' t/s':'—')+'<br>流式估速仅在小面板显示全机合计</div></div>'+
+    '<div class="box"><small>步骤速度中位数 · 含等待</small><div class="quote" style="margin-top:4px">'+(spds.length?pctl(spds,.5).toFixed(1)+' t/s':'—')+'</div><div class="info">P50 / P95：'+(spds.length?pctl(spds,.5).toFixed(1)+' / '+pctl(spds,.95).toFixed(1)+' t/s':'—')+'<br>流式估速仅在小面板显示全机合计</div></div>'+
     '<div class="box"><small>最近上下文占用估算</small><div class="quote" style="margin-top:4px">'+(u[0]?fmt(u[0].i):'—')+'</div><div class="info">'+(u[0]&&u[0].cw?'窗口上限 '+fmt(u[0].cw)+'（占用 '+pct(u[0].i/u[0].cw)+'）':'窗口上限未知')+'<br>与整段累计 Token 区分显示</div></div>'+
     '</div>';
 
@@ -1392,7 +1434,7 @@ function renderDiagnostics(a,start,end){
   const whole=turns.filter(x=>x.elapsed&&x.q.o).map(x=>x.q.o/x.elapsed);
   const coverage='<div class="box compact wrap">可靠流式时长 '+pct(streamRates.length/u.length)+' · 首字延迟 '+ttCount+' / '+u.length+' 条（'+pct(ttCount/u.length)+'） · 极短或集中写入等异常 '+short+' 条 · 整轮均速中位数 '+(whole.length?pctl(whole,.5).toFixed(1)+' t/s':'—')+'</div>';
   return counts(a)+renderThroughput(u,start,end)+latCards+speedNote+coverage+evidencePanel(u)+
-    '<div class="box"><div class="row"><h2>吞吐速度与缓存命中率双曲线</h2><div class="legend">'+dot('均速 (t/s)','blue')+dot('缓存命中率 (%)','green')+'</div></div>'+renderDualCurve(a,start,end)+'</div>'+
+    '<div class="box"><div class="row"><h2>吞吐速度与缓存命中率双曲线</h2><div class="legend">'+dot('均速 · 按耗时加权 (t/s)','blue')+dot('缓存命中率 (%)','green')+'</div></div>'+renderDualCurve(a,start,end)+'</div>'+
     '<div class="split"><div class="box table"><div class="row" style="padding:13px 16px"><h2>按模型与档位对比（Standard / Fast）</h2></div><table class="fitTable"><colgroup><col style="width:28%"><col style="width:16%"><col style="width:12%"><col style="width:16%"><col style="width:14%"><col style="width:14%"></colgroup><thead><tr><th class="left">模型</th><th class="left">档位</th><th>请求</th><th>P50 均速</th><th>P50 首字</th><th>命中率</th></tr></thead><tbody>'+(mtRows||'<tr><td colspan="6" class="empty">暂无数据</td></tr>')+'</tbody></table></div>'+outcomeBox+'</div>'+
     anomBox+compBox+turnBox;
 }
@@ -1527,6 +1569,7 @@ function applyTheme(){
 }
 function render(incremental=false){
   if(!data)return;
+  tpsView=tpsChart=null;
   applyTheme();
   const scrollY=window.scrollY;
   const opened=new Set(Array.from(document.querySelectorAll('details[open]')).map(n=>n.dataset.tree).filter(Boolean));
@@ -1556,7 +1599,7 @@ function render(incremental=false){
   const customDates=period===5?'<input type="date" id="cStart" value="'+esc(customStart||dayStr(start))+'"><span class="muted">–</span><input type="date" id="cEnd" value="'+esc(customEnd||dayStr(end-1))+'">':'';
 
   const showFilters=[0,2,3,5].includes(tabIndex);
-  const header='<div class="row wrap"><div class="titleline"><h1>'+tabNames[tabIndex]+'</h1><span class="muted dateExtra">'+(tabIndex===4?'公开报价与运维':tabIndex===1?'官方限额快照':loadingCycle()&&!quotaPeriodRange()?'周期待确认':tinyDay(start)+' – '+tinyDay(end-1))+'</span></div>'+(showFilters?'<div class="actions wrap">'+srcChoices+modelChoices+tabs('period',periods,period)+customDates+'</div>':'<small>按本机时区显示</small>')+'</div>';
+  const header='<div class="row wrap"><div class="titleline"><h1>'+tabNames[tabIndex]+'</h1><span class="muted dateExtra">'+(tabIndex===4?'公开报价与运维':tabIndex===1?'官方限额快照':drill?shortTime(drill.lo)+' – '+shortTime(drill.hi):loadingCycle()&&!quotaPeriodRange()?'周期待确认':tinyDay(start)+' – '+tinyDay(end-1))+'</span></div>'+(showFilters?'<div class="actions wrap">'+srcChoices+modelChoices+tabs('period',periods,drill?-1:period)+customDates+'</div>':'<small>按本机时区显示</small>')+'</div>';
   const warnings=[g.fxError?'汇率同步失败，沿用可用汇率':'',g.pricingError?'价目表同步失败，沿用缓存或内置价':'',data.errors?data.errors+' 处日志读取失败':'',data.manual&&data.currency==='CNY'?'当前使用手动汇率':''].filter(Boolean);
 
   if(!(data.manual&&data.currency==='CNY')&&data.currency!=='USD'){
@@ -1663,7 +1706,7 @@ window.receiveTick=meta=>{
   }
   if(tabIndex===1){
     const eta=meta.etaByKey||{};
-    let refresh=!!meta.quota||Object.keys(priorEta).length!==Object.keys(eta).length||
+    let refresh=Math.floor(oldNow/60)!==Math.floor(meta.now/60)||!!meta.quota||Object.keys(priorEta).length!==Object.keys(eta).length||
       Object.keys(eta).some(key=>eta[key]!==priorEta[key]);
     document.querySelectorAll('[data-reset]').forEach(el=>{
       const r=+el.dataset.reset;el.textContent=fmtCD(Math.max(0,r-meta.now));if(meta.now>=r)refresh=true;
@@ -1738,7 +1781,7 @@ document.addEventListener('click',ev=>{
     drill={lo,hi,pool:p.poolKey,name:displayPool(p)};
     for(const k in dims)dims[k]='';
     keyword=turnFilter=projKey=sessionScope=sessionFilter=projectFilter=focusSlice=sourceFilter='';
-    tabIndex=3;period=3;kind=page=0;scrollTop=true;
+    model='';tabIndex=3;period=3;kind=page=0;scrollTop=true;
   }
   if(d.cmd==='chartSpan')fullCycle=!fullCycle;
   if(d.turn){turnFilter=d.turn;tabIndex=3;kind=page=0;scrollTop=true}
@@ -1826,12 +1869,22 @@ document.addEventListener('click',ev=>{
   if(d.key==='pricingMode'){send({action:'setPricingMode',value:i===1?'saved':'current'});return}
   if(d.key==='tab'){if(i!==3)turnFilter='';tabIndex=i;page=taskPage=0;kind=0;scrollTop=true}
   if(d.key==='period'){drill=null;turnFilter='';period=i;page=0;focusSlice='';savePrefs()}
-  if(d.key==='throughput')throughputUnit=i;
-  if(d.series!=null){
-    const k=Number(d.series);
-    if(tpsHidden.has(k))tpsHidden.delete(k);
-    else if(tpsHidden.size<tpsSeries.length-1)tpsHidden.add(k);
-    else return;
+  if(d.key==='throughput'||d.series!=null){
+    const card=document.querySelector('.throughput');
+    if(!card||!tpsView)return;
+    const {items,start,end,cache}=tpsView;
+    if(d.series!=null){
+      const k=Number(d.series),{counts}=cache.values().next().value;
+      if(!counts[k])return;
+      if(tpsHidden.has(k))tpsHidden.delete(k);
+      else if(counts.some((n,j)=>n&&j!==k&&!tpsHidden.has(j)))tpsHidden.add(k);
+      else return;
+    }else throughputUnit=i;
+    $('tip').hidden=true;
+    card.outerHTML=renderThroughput(items,start,end);
+    const selector=d.series!=null?'[data-series="'+d.series+'"]':'[data-key="throughput"][data-i="'+i+'"]';
+    document.querySelector(selector)?.focus({preventScroll:true});
+    return;
   }
   if(d.key==='heat'){heat=i;savePrefs()}
   if(d.key==='kind'){kind=i;page=0}
@@ -1857,10 +1910,6 @@ document.addEventListener('click',ev=>{
   if(d.cmd==='clearSess'){sessionScope=sessionFilter='';page=0}
   if(d.cmd==='clearProj'){projectFilter='';page=0}
   $('tip').hidden=true;render();
-  if(d.key==='throughput'||d.series!=null){
-    const selector=d.series!=null?'[data-series="'+d.series+'"]':'[data-key="throughput"][data-i="'+i+'"]';
-    document.querySelector(selector)?.focus({preventScroll:true});
-  }
   if(scrollTop)window.scrollTo(0,0);
 });
 

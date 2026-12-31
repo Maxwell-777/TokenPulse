@@ -144,7 +144,7 @@ enum CodexDisplayAccount {
             fields["resets_at"]=item["resetsAt"]
             guard let w=QuotaWindowSnapshot.parse(fields,slot:slot,sampledAt:time,source:"Codex 额度查询"),
                   !w.resetTimeAnomaly,["5h","7d"].contains(w.kindKey),
-                  let old=pool.windows[w.kindKey],old.status(at:time) == .waitingReset,
+                  let old=pool.windows[w.kindKey],old.needsCheck(at:time),
                   !windows.contains(where:{$0.kindKey==w.kindKey}) else {continue}
             if let reset=w.resetsAt {
                 guard reset>time,reset-time<=Double(minutes)*60+1 else {continue}
@@ -153,10 +153,14 @@ enum CodexDisplayAccount {
         }
         guard !windows.isEmpty else {return nil}
         // A percentage alone does not confirm that the account can submit work.
-        if result["ordinaryUsageAllowed"] as? Bool != true || bucket["spendControlReached"] as? Bool==true ||
-            bucket["rateLimitReachedType"] is String {
+        let allowed=result["ordinaryUsageAllowed"] as? Bool
+        let blocked=allowed == false || bucket["spendControlReached"] as? Bool == true ||
+            !(bucket["rateLimitReachedType"] as? String ?? "").isEmpty
+        if blocked || allowed == nil {
             for i in windows.indices {
-                windows[i].pendingReset=pool.windows[windows[i].kindKey]?.resetsAt
+                let old=pool.windows[windows[i].kindKey]
+                windows[i].pendingReset=old?.pendingReset ?? old?.resetsAt
+                windows[i].accessBlocked=blocked ? true : nil
             }
         }
         return QuotaEventSample(product:"codex",accountKey:accountID,limitId:pool.limitId,
@@ -200,7 +204,7 @@ enum CodexDisplayAccount {
             try input.fileHandleForWriting.write(contentsOf:data)
         }
         do {
-            try send(["id":1,"method":"initialize","params":["clientInfo":["name":"tokenpulse","title":"TokenPulse","version":"2.3.5"],"capabilities":["experimentalApi":true]]])
+            try send(["id":1,"method":"initialize","params":["clientInfo":["name":"tokenpulse","title":"TokenPulse","version":"2.3.6"],"capabilities":["experimentalApi":true]]])
             var pending = Data(), bytes = 0
             while bytes < 262144 {
                 let chunk = output.fileHandleForReading.availableData

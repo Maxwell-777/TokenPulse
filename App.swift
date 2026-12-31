@@ -113,16 +113,17 @@ final class Model: ObservableObject {
         return labels
     }
     var scanStatus: ScanStatus?
-    private var capacityCache=[String:(window:QuotaWindowSnapshot,currency:CurrencyCode,rate:Double,value:QuotaCapacity)]()
+    private var capacityCache=[String:(window:QuotaWindowSnapshot,currency:CurrencyCode,rate:Double,saved:Bool,value:QuotaCapacity)]()
     @Published var snap = Snapshot() {didSet {capacityCache.removeAll()}}
     func capacity(_ w:QuotaWindowSnapshot, pool:String) -> QuotaCapacity {
         let key=pool+"|"+w.kindKey
-        if let hit=capacityCache[key],hit.window==w,hit.currency==currency,hit.rate==activeRate,
+        let saved=pricingMode == .saved
+        if let hit=capacityCache[key],hit.saved==saved,hit.window==w,hit.currency==currency,hit.rate==activeRate,
            w.status(at:now) != .waitingReset,w.sampledAt<=now,hit.value.reason != "等待本轮采样" {
             return hit.value
         }
-        let value=QuotaCapacity.estimate(w,pool:pool,entries:snap.entries,now:now,currency:currency,rate:activeRate)
-        capacityCache[key]=(w,currency,activeRate,value)
+        let value=QuotaCapacity.estimate(w,pool:pool,entries:snap.entries,now:now,currency:currency,rate:activeRate,saved:saved)
+        capacityCache[key]=(w,currency,activeRate,saved,value)
         return value
     }
 
@@ -143,7 +144,9 @@ final class Model: ObservableObject {
         let price=q.totalAmount == nil ? "已定价 \(q.priced) / \(q.count) 条，暂不推算金额" :
             "API 等价费用 \(cashUsd(q.amount,currency,1)) ÷ \(formatPercent(w.usedPercent)) ≈ \(amount)"
         let help="按本轮消耗推算 100% 额度\n\(q.tokens.formatted()) Token ÷ \(formatPercent(w.usedPercent)) ≈ \(n.formatted()) Token\n\(price)\n仅按本机同池全部模型估算，不代表官方限额或实际扣款。"
-        return ("\(text) Token · \(amount)",help)
+        let note=q.fallbackNote
+        return ("\(text) Token · \(amount)" + (note.isEmpty ? "" : " · 回退"),
+                help + (note.isEmpty ? "" : "\n部分记录回退至" + note))
     }
     @Published var rate = Rate()
     @Published var ready = false
@@ -351,7 +354,7 @@ struct QuotaRing: View {
         switch status {
         case .normal: return Ink.teal
         case .low: return Ink.amber
-        case .critical, .exhausted: return Ink.red
+        case .critical, .exhausted, .restricted: return Ink.red
         case .waitingReset: return Ink.blue
         case .unknown: return Ink.muted
         }
@@ -361,6 +364,7 @@ struct QuotaRing: View {
         case .normal: return "checkmark.circle.fill"
         case .low: return "exclamationmark.triangle.fill"
         case .critical, .exhausted: return "xmark.octagon.fill"
+        case .restricted: return "lock.fill"
         case .waitingReset: return "clock.arrow.circlepath"
         case .unknown: return "questionmark.circle"
         }
@@ -372,7 +376,8 @@ struct QuotaRing: View {
         case .critical: return "即将触顶"
         case .exhausted: return "已触顶"
         case .waitingReset: return "等待新快照"
-        case .unknown: return "未知"
+        case .restricted: return "受限"
+        case .unknown: return "待确认"
         }
     }
 
@@ -613,20 +618,20 @@ struct Dashboard: View {
                         HStack {
                             Text("今日 API 预算").font(.caption2).foregroundStyle(Ink.muted)
                             Spacer()
-                            Text("\(cashUsd(b.dailySpentUsd, .USD, 1)) / \(cashUsd(b.dailyBudgetUsd, .USD, 1))")
+                            Text((b.dailyUnpriced ? "未计价" : cashUsd(b.dailySpentUsd, .USD, 1) + (b.dailyIncomplete ? "（仅已计价）" : "")) + " / " + cashUsd(b.dailyBudgetUsd, .USD, 1))
                                 .font(.caption2).monospacedDigit()
                         }
-                        ProgressView(value: frac).tint(frac >= 0.9 ? Ink.red : (frac >= 0.75 ? Ink.amber : Ink.teal))
+                        if !b.dailyUnpriced { ProgressView(value: frac).tint(frac >= 0.9 ? Ink.red : (frac >= 0.75 ? Ink.amber : Ink.teal)) }
                     }
                     if b.monthlyBudgetUsd > 0 {
                         let frac = min(1.0, b.monthlySpentUsd / b.monthlyBudgetUsd)
                         HStack {
                             Text("本月 API 预算（非官方额度）").font(.caption2).foregroundStyle(Ink.muted)
                             Spacer()
-                            Text("\(cashUsd(b.monthlySpentUsd, .USD, 1)) / \(cashUsd(b.monthlyBudgetUsd, .USD, 1))")
+                            Text((b.monthlyUnpriced ? "未计价" : cashUsd(b.monthlySpentUsd, .USD, 1) + (b.monthlyIncomplete ? "（仅已计价）" : "")) + " / " + cashUsd(b.monthlyBudgetUsd, .USD, 1))
                                 .font(.caption2).monospacedDigit()
                         }
-                        ProgressView(value: frac).tint(frac >= 0.9 ? Ink.red : (frac >= 0.75 ? Ink.amber : Ink.blue))
+                        if !b.monthlyUnpriced { ProgressView(value: frac).tint(frac >= 0.9 ? Ink.red : (frac >= 0.75 ? Ink.amber : Ink.blue)) }
                     }
                 }.padding(8).background(Ink.muted.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
             }
@@ -928,9 +933,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshExpiredQuota(now:Double, visible:Bool) {
         guard metadataRoot != nil,model.ready,model.sourceConfig.codexEnabled,!checkingReset,
               let pool=model.activePool,pool.product=="codex",pool.accountConfirmed else {return}
-        let expired=[pool.fiveHour,pool.weekly].compactMap{$0}.filter{$0.status(at:now) == .waitingReset}
+        let expired=[pool.fiveHour,pool.weekly].compactMap{$0}.filter{$0.needsCheck(at:now)}
         guard !expired.isEmpty else {return}
-        let key=pool.poolKey+expired.map{"|\($0.kindKey):\($0.resetsAt ?? 0)"}.joined()
+        let key=pool.poolKey+expired.map{"|\($0.kindKey):\($0.pendingReset ?? $0.resetsAt ?? 0)"}.joined()
         if let last=lastResetCheck,last.key==key,now>=last.at {
             guard visible,now-last.at>=120 else {return}
         }
@@ -950,7 +955,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     var accepted=sample
                     accepted.windows.removeAll { w in
                         guard let latest=current.windows[w.kindKey] else {return true}
-                        return latest != pool.windows[w.kindKey] || latest.status(at:w.sampledAt) != .waitingReset
+                        return latest != pool.windows[w.kindKey] || !latest.needsCheck(at:w.sampledAt)
                     }
                     guard !accepted.windows.isEmpty else {return}
                     let updates=self.quotaStore.ingest([accepted])
@@ -1393,11 +1398,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ]
         if let pool = model.activePool {
             if let w5 = pool.fiveHour {
-                let st = w5.status(at: model.now) == .waitingReset ? "等待新快照" : "剩 \(formatPercent(w5.remainingPercent))"
+                let st = w5.summary(at:model.now)
                 lines.append("5 小时额度  \(st)")
             }
             if let w7 = pool.weekly {
-                let st = w7.status(at: model.now) == .waitingReset ? "等待新快照" : "剩 \(formatPercent(w7.remainingPercent))"
+                let st = w7.summary(at:model.now)
                 lines.append("周限额  \(st)")
             }
         }

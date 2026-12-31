@@ -305,6 +305,22 @@ final class Rollout {
     private var ownerThread: String?
     private var ownedSince: Double?
     var pendingResponses: [(time: Double, id: String, model: String)] = []
+    // Only explicit millisecond timings can supply per-step latency or stream duration.
+    private func timing(_ keys: [String], in fields: [Fields]) -> Double? {
+        for item in fields {
+            for source in [item, item["timing"] as? Fields, item["timings"] as? Fields].compactMap({$0}) {
+                for key in keys {
+                    if let ms = numberValue(source[key]), ms >= 0 { return ms }
+                }
+            }
+        }
+        return nil
+    }
+
+    private func latencySeconds(_ fields: [Fields]) -> Double? {
+        timing(["time_to_first_token_ms", "ttft_ms", "ttftMs", "timeToFirstTokenMs"], in: fields).map { $0 / 1000 }
+    }
+
     private func touch(_ at: Double, start: Bool = false, end: String? = nil, latency: Double? = nil) {
         guard !currentTurnId.isEmpty else { return }
         var t = turns[currentTurnId] ?? TurnTrace(sid: sessionKey, tid: currentTurnId,
@@ -451,7 +467,7 @@ final class Rollout {
             if let cw = numberValue(p["model_context_window"]), cw > 0 { contextWindow = Int(cw) }
             touch(time, start: true)
         case "task_complete":
-            let latency = numberValue(p["time_to_first_token_ms"]).flatMap { $0 >= 0 ? $0 / 1000 : nil }
+            let latency = latencySeconds([p])
             let failed = p["error"] != nil && !(p["error"] is NSNull) && (p["error"] as? String) != ""
             let outcome = failed ? classifyOutcome(rawType: "error", detail: p["error"] as? String ?? "") : "done"
             if let id = p["turn_id"] as? String, !id.isEmpty {
@@ -462,6 +478,8 @@ final class Rollout {
                     turn.state = failed ? "error" : "done"
                     turn.last = max(turn.last, time)
                     turn.ttft = latency
+                    if let latency, let i = events.firstIndex(where: { $0.turnId == completing && $0.result == "usage" }),
+                       events[i].ttft == nil { events[i].ttft = latency }
                     turns[completing] = turn
                     if failed && failedTurns.insert(completing).inserted {
                         var rec = Record(when:date, model:turn.model, tier:turn.tier, effort:turn.effort,
@@ -476,8 +494,8 @@ final class Rollout {
                 }
             }
             touch(time, end: failed ? "error" : "done", latency: latency)
-            if let i = first, let v = numberValue(p["time_to_first_token_ms"]), v >= 0 {
-                events[i].ttft = v / 1000.0
+            if let i = first, events.indices.contains(i), events[i].turnId == currentTurnId, events[i].ttft == nil {
+                events[i].ttft = latency
             }
             if failed && (currentTurnId.isEmpty || failedTurns.insert(currentTurnId).inserted) {
                 events.append(makeNonUsageRecord(date: date, time: time, result: outcome))
@@ -623,7 +641,8 @@ final class Rollout {
                 rec.step = stepCounts[currentTurnId, default:0]
                 stepCounts[currentTurnId, default:0] += 1
             }
-            if let ms = numberValue(info["streaming_duration_ms"] ?? p["streaming_duration_ms"]) {
+            rec.ttft = latencySeconds([info, p])
+            if let ms = timing(["streaming_duration_ms", "streamingDurationMs", "streamingMs", "streaming_ms"], in: [info, p]) {
                 rec.streamSeconds = Stream.validDuration(ms: ms, elapsed: rec.duration, visibleTokens: u.output - u.reasoning)
                 if rec.streamSeconds==nil {rec.burst=true}
             }

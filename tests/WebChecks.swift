@@ -86,7 +86,7 @@ extension Insights {
                             let test = try! String(contentsOfFile:"tests/Features.js", encoding:.utf8)
                             self.web.evaluateJavaScript(test) { ok,err in
                                 guard ok as? Bool == true else { print("Web check failed",err as Any);exit(6) }
-                                print("[PASS] 2.3.5 throughput trends, full-cycle quota estimates, budgets, prices, dates, elapsed time, privacy, live updates, filters and exports")
+                                print("[PASS] 2.3.6 throughput trends, full-cycle quota estimates, budgets, prices, dates, elapsed time, privacy, live updates, filters and exports")
                                 let previous=self.model.budgetConfig
                                 self.web.evaluateJavaScript("""
                                   send({action:'setBudget',daily:10000000001,monthly:160});
@@ -135,17 +135,27 @@ extension Insights {
             sampledAt:time-30,accountKey:"demo")!
         store.ingest([original],persist:false)
         let pool=store.state.primaryPool!
-        func refresh(_ used:Double,account:String="demo",end:Double=time+17900,allowed:Bool=true,
+        func refresh(_ used:Double,account:String="demo",end:Double=time+17900,allowed:Bool?=true,
                      target:QuotaPoolSnapshot?=nil) -> QuotaEventSample? {
             let bucket:Fields=["limitId":"codex",
                 "primary":["usedPercent":used,"windowDurationMins":300,"resetsAt":end],
                 "secondary":["usedPercent":0,"windowDurationMins":10080,"resetsAt":time+604790]]
-            let response:Fields=["accountId":account,"ordinaryUsageAllowed":allowed,"rateLimitsByLimitId":["codex":bucket]]
+            var response:Fields=["accountId":account,"rateLimitsByLimitId":["codex":bucket]]
+            response["ordinaryUsageAllowed"]=allowed
             return CodexDisplayAccount.refreshedSample(response,for:target ?? pool,accountID:"demo",at:time)
         }
         precondition(refresh(0,account:"other")==nil && refresh(0,end:time)==nil && refresh(101)==nil)
         precondition(refresh(23)?.windows.first?.remainingPercent==77)
         precondition(refresh(0,allowed:false)?.windows.first?.pendingReset != nil)
+        let locked=refresh(0,allowed:false)!.windows[0]
+        precondition(locked.status(at:time) == .restricted && locked.needsCheck(at:time))
+        let blockedStore=QuotaStore(defaults:m.defaults,loadPersisted:false)
+        blockedStore.ingest([original,refresh(0,allowed:false)!],persist:false)
+        precondition(blockedStore.state.primaryPool?.fiveHour?.summary(at:time)=="受限")
+        precondition(refresh(0,allowed:nil)?.windows.first?.status(at:time) == .unknown)
+        var pending=pool
+        pending.windows["5h"]=locked
+        precondition(refresh(1,target:pending)?.windows.first?.status(at:time) == .normal)
         var both=pool
         both.windows["7d"]?.resetsAt=time-1
         precondition(refresh(0,target:both)?.windows.count==2)
@@ -173,6 +183,8 @@ extension Insights {
         precondition(m.capacity(window,pool:pool.poolKey).totalTokens==2000)
         precondition(m.capacityLine(window,pool:pool.poolKey).text.contains("Token"))
         let week=QuotaCapacity.estimate(current.weekly!,pool:pool.poolKey,entries:m.snap.entries,now:time,currency:.CNY,rate:7)
+        let converted=QuotaCapacity.estimate(current.weekly!,pool:pool.poolKey,entries:m.snap.entries,now:time,currency:.CNY,rate:7,saved:true)
+        precondition(converted.rateFallback && !converted.priceFallback && !converted.fallbackNote.isEmpty)
         precondition(week.totalTokens==12500 && week.totalAmount==175)
         m.snap.entries=[row(30,missing:true)]
         let partial=m.capacity(window,pool:pool.poolKey)

@@ -26,6 +26,8 @@
       {...first,tt:3.9,o:700,d:31,streamSeconds:1}],start,end,true);
     check(outlier.counts.join(',')==='1,3,1','invalid latency and burst exclusion');
     throughputUnit=0;
+    const weighted=[{...first,d:1,o:100},{...first,d:9,o:90}];
+    check(renderDualCurve(weighted,start,end).includes('均速 19.0 t/s')&&throughputBuckets(weighted,start,end,false).points[0].values[1]===19,'weighted average in both charts');
     const gaps=renderThroughput(sample,start,end);
     check(!gaps.includes('NaN')&&!gaps.includes('Infinity')&&!gaps.includes('d="M82.00 0L'),'finite path');
     const tmp=document.createElement('div');tmp.innerHTML=gaps;
@@ -36,17 +38,52 @@
     rows=[{...first,t:now-60,m:'demoA'},{...second,t:now-61,m:'demoB'}];
     indexData();model='demoA';tabIndex=2;period=3;throughputUnit=null;render();
     check(tpsChart.points.length===1&&tpsChart.points[0].values[0]===40,'model filter');
+    const oldCards=document.querySelector('.cards4'),oldView=tpsView;
     document.querySelector('[data-key="throughput"][data-i="0"]').click();
     check(tpsChart.hourly&&document.querySelector('.tpsPlot'),'switch to hours');
     const svg=document.querySelector('.tpsPlot'),box=svg.getBoundingClientRect();
     svg.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:box.left+box.width*tpsChart.x(tpsChart.points[0].i)/1060,clientY:box.top+40}));
     check(!$('tip').hidden&&$('tip').textContent.includes('40.00 tok/s')&&$('tip').textContent.includes('1 条'),'throughput tooltip');
+    const gap=tpsChart.points[0].i-2;
+    svg.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:box.left+box.width*tpsChart.x(gap)/1060,clientY:box.top+40}));
+    check($('tip').hidden,'dense gap cannot snap across missing hours');
+    check(oldCards===document.querySelector('.cards4')&&oldView===tpsView&&tpsView.cache.size===2,'only throughput chart updated');
     document.querySelector('[data-series="0"]').click();render(true);
     check(tpsChart.hourly&&document.querySelector('.tpsKey').getAttribute('aria-pressed')==='false','series state after refresh');
     document.querySelector('[data-series="0"]').click();
     document.querySelector('[data-key="throughput"][data-i="1"]').click();
     check(!tpsChart.hourly&&tpsHidden.size===0,'switch to days');
+    tpsHidden.add(1);
+    rows=[{...rows[0],tt:null,streamSeconds:null}];indexData();render();
+    const buttons=[...document.querySelectorAll('.tpsKey')];
+    check(buttons[0].disabled&&!buttons[1].disabled&&buttons[2].disabled&&buttons[1].textContent.includes('1 / 1'),'auto recover and show coverage');
+    buttons[1].click();
+    check(tpsHidden.size===0&&tpsChart,'preserve last nonempty series');
+    dims.dev='demo-peer';rows[0].peers=['demo-peer'];indexData();
+    check(dims.dev==='demo-peer','peer still valid');
+    for(const k in dims)dims[k]='retired';
+    page=taskPage=3;expanded='stale';indexData();
+    check(!Object.values(dims).some(Boolean)&&!page&&!taskPage&&!expanded,'removed facets after replacement');
     throughputUnit=null;({rows,tabIndex,period,model}=saved);indexData();
+  }
+  {
+    const prev={rows,tabIndex,budget:data.budget,config:data.budgetConfig,period};
+    rows=[{...e,dev:null,prod:'codex',t:now,fee:null}];
+    data.budgetConfig={projectLimits:{[e.pk]:5}};
+    data.budget={dailyBudgetUsd:10,dailySpentUsd:0,dailyIncomplete:true,dailyUnpriced:true,
+      monthlyBudgetUsd:50,monthlySpentUsd:1,monthlyIncomplete:true,monthlyUnpriced:false};
+    indexData();drill={lo:now-300,hi:now,pool:pk,name:'demo'};tabIndex=0;render();
+    const body=$('main').textContent;
+    check(!document.querySelector('.hbar,[data-key="period"].on')&&document.querySelector('[data-cmd="endDrill"]'),'custom drill has no full-day bars or preset');
+    const cells=[...document.querySelectorAll('.cell[data-slice]')];
+    const [lo,hi]=cells.at(-1).dataset.slice.split(',').map(Number);
+    check(lo<=now&&hi>now&&inScope(rows[0],...getSpan())&&!inScope({...rows[0],t:now-300},...getSpan()),'drill and last cell include right endpoint only');
+    check(body.includes('今日 未计价')&&body.includes('仅已计价')&&!body.includes('预计全天')&&!body.includes('预计全月'),'incomplete coverage hides projection');
+    check(budgetProjects(e.pk).includes('未计价'),'unknown project price');
+    rows.push({...rows[0],fee:0});
+    check(budgetProjects(e.pk).includes('仅已计价'),'partial project includes priced zero');
+    rows.shift();check(!budgetProjects(e.pk).includes('未计价'),'known free project');
+    drill=null;({rows,tabIndex,period}=prev);data.budget=prev.budget;data.budgetConfig=prev.config;indexData();
   }
   const gs=rollup(rows.slice(0,31)),forest=taskForest(gs);
   check(gs.length===2&&forest.length===1&&forest[0].q.n===30,'30 steps and one child');
@@ -63,6 +100,9 @@
     const fixture=[record,{...record,m:'another',t:now-17400,fee:1},{...record,t:now-18000},{...record,t:now-10},{...record,t:now-5}];
     const prev={rows,model,tabIndex,windows:pool.windows,currency:data.currency,currencyRate:data.currencyRate,currencySymbol:data.currencySymbol};
     data.currency='USD';data.currencyRate=1;data.currencySymbol='$';
+    check(quotaStatusMeta({...five,accessBlocked:true},now).code==='restricted'&&quotaStatusMeta({...five,pendingReset:now-1},now).code==='pending','restrictions take precedence');
+    const expired=renderQuotaCard(pool,{...five,remainingPercent:1,usedPercent:99,resetsAt:now},now,fixture);
+    check(expired.includes('待确认')&&!expired.includes('已用 99%')&&!expired.includes('>1%</b>'),'stale values removed');
     const x=fullQuotaEstimate(five,now,fixture),y=fullQuotaEstimate(week,now,fixture);
     check(x.tokens===4000&&x.amount===6&&y.tokens===16000&&y.amount===28,'different cycle boundaries and snapshot cutoffs');
     check(fullQuotaEstimate({...five,usedPercent:100},now,fixture).tokens===2000,'exhausted cycle');
@@ -77,6 +117,10 @@
     check(fullQuotaLine({...five,kindKey:'custom'},now,fixture)==='','only supported windows');
     data.currency='CNY';data.currencyRate=7;data.currencySymbol='¥';
     check(fullQuotaEstimate(five,now,[{...record,fxs:{CNY:6.5}},record]).amount===54,'saved and current FX');
+    const mode=data.pricingMode;data.pricingMode='saved';
+    check(fullQuotaLine(five,now,[{...record,sfb:true}]).includes('当前价格、当前汇率'),'both fallback flags');
+    check(!fullQuotaLine(five,now,[{...record,fxs:{CNY:6.5},sfb:false}]).includes('回退'),'exact saved rate');
+    data.pricingMode=mode;
     pool.windows={'5h':five,'7d':week};tabIndex=1;
     rows=[...fixture,{...record,dev:'peer'},{...record,prod:'custom'},{...record,pool:'other'},{...record,pool:null}];
     indexData();model=e.m;render();
@@ -84,6 +128,10 @@
     check(estimates.length===2&&estimates[0].textContent.includes('¥42.00')&&estimates[1].textContent.includes('¥196.00'),'independent of filters, devices, products and other pools');
     check(estimates[0].dataset.tip.includes('2,000 Token ÷ 50%')&&estimates[1].dataset.tip.includes('4,000 Token ÷ 25%'),'tooltip calculation');
     check(estimates.every(n=>n.scrollWidth<=n.clientWidth+1),'estimate line fits');
+    const foot=document.querySelector('.qFoot').textContent,etaByKey=data.etaByKey;
+    window.receiveTick({now:now+240,etaByKey});
+    check(document.querySelector('.qFoot').textContent!==foot,'pace refreshed on clock only');
+    window.receiveTick({now,etaByKey});
     pool.windows=prev.windows;rows=prev.rows;tabIndex=prev.tabIndex;model=prev.model;
     for(const key of ['currency','currencyRate','currencySymbol'])data[key]=prev[key];
     indexData();
